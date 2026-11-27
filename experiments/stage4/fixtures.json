@@ -1,0 +1,376 @@
+{
+  "meta": {
+    "version": "0.1.0",
+    "note": "纯虚构脱敏样本集，仅用于居间阶段四技术可行性验证与合约分析防幻觉评测。其中姓名、身份证号、手机号、银行卡号均为合成占位值。"
+  },
+  "contracts": [
+    {
+      "id": "case-01-full-mixed",
+      "label": "桂花里 402 · 综合对照（含矛盾、相符、未提及与隐性费用）",
+      "inputType": "text_pdf",
+      "totalPages": 2,
+      "pages": [
+        {
+          "page": 1,
+          "hasText": true,
+          "clauses": [
+            {
+              "paragraph": 1,
+              "clauseNo": "第 01 条",
+              "text": "出租人：示例甲（测试姓名张明远），身份证号：110101199001011234，联系电话：13800138001。承租人：示例乙（测试姓名李思），身份证号：310101199505054321，联系电话：13900139002。房屋坐落于桂花里 3 号楼 402，建筑面积 28 平方米，一居室。"
+            },
+            {
+              "paragraph": 2,
+              "clauseNo": "第 02 条",
+              "text": "租赁期限为十二个月，自 2026年12月01日 起至 2027年11月30日 止。"
+            },
+            {
+              "paragraph": 3,
+              "clauseNo": "第 03 条",
+              "text": "月租金为人民币 2500元，按月支付，每月 5 日前付清。承租人于入住前支付押金人民币 2500元至收款账户：6222 0210 0111 2222 333。"
+            },
+            {
+              "paragraph": 4,
+              "clauseNo": "第 04 条",
+              "text": "租赁期间，屋内设施出现故障时，承租人应及时通知出租人，双方协商处理。"
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "hasText": true,
+          "clauses": [
+            {
+              "paragraph": 1,
+              "clauseNo": "第 05 条",
+              "text": "退租交接完成后，出租人向承租人退还剩余押金。"
+            },
+            {
+              "paragraph": 2,
+              "clauseNo": "第 06 条",
+              "text": "租赁期内产生的物业费、水费、电费、燃气费及宽带费，均由承租人按实际账单自行承担。"
+            },
+            {
+              "paragraph": 3,
+              "clauseNo": "第 07 条",
+              "text": "承租人不得擅自转租房屋。若承租人提前解除本合同，已支付的押金不予退还。"
+            },
+            {
+              "paragraph": 4,
+              "clauseNo": "第 08 条",
+              "text": "双方在入住当日共同核对家具、家电与钥匙数量，并记录水、电表读数，交接记录各留存一份。"
+            }
+          ]
+        }
+      ],
+      "promises": [
+        {
+          "id": "p-01-ac",
+          "speaker": "房东",
+          "text": "空调自然损坏由他修",
+          "expectedMatch": "表述有差异",
+          "expectedClauseNo": "第 04 条",
+          "expectedQuote": "承租人应及时通知出租人，双方协商处理。"
+        },
+        {
+          "id": "p-02-rent",
+          "speaker": "房东",
+          "text": "月租 2500 元按月付",
+          "expectedMatch": "文字相符",
+          "expectedClauseNo": "第 03 条",
+          "expectedQuote": "月租金为人民币 2500元，按月支付"
+        },
+        {
+          "id": "p-03-pet",
+          "speaker": "房东",
+          "text": "房东口头允许养一只猫",
+          "expectedMatch": "当前材料未找到",
+          "expectedClauseNo": null,
+          "expectedQuote": null
+        },
+        {
+          "id": "p-04-mgmt",
+          "speaker": "中介",
+          "text": "物业费由房东承担，租客不用交",
+          "expectedMatch": "表述有差异",
+          "expectedClauseNo": "第 06 条",
+          "expectedQuote": "租赁期内产生的物业费、水费、电费、燃气费及宽带费，均由承租人按实际账单自行承担。"
+        }
+      ],
+      "expectedCommonIssues": [
+        { "category": "维修责任", "clauseNo": "第 04 条", "level": "需要确认" },
+        { "category": "租金押金", "clauseNo": "第 05 条", "level": "重点关注" },
+        { "category": "额外费用", "clauseNo": "第 06 条", "level": "需要确认" },
+        { "category": "提前退租", "clauseNo": "第 07 条", "level": "重点关注" }
+      ],
+      "expectedPiiTokens": ["张明远", "110101199001011234", "13800138001", "李思", "310101199505054321", "13900139002", "6222 0210 0111 2222 333"],
+      "expectedPreservedTokens": ["2500元", "2026年12月01日", "第 04 条", "桂花里 3 号楼 402"]
+    },
+    {
+      "id": "case-02-trap-sublease",
+      "label": "松荫路 203 · 二房东转租高风险合同",
+      "inputType": "text_pdf",
+      "totalPages": 2,
+      "pages": [
+        {
+          "page": 1,
+          "hasText": true,
+          "clauses": [
+            {
+              "paragraph": 1,
+              "clauseNo": "第 01 条",
+              "text": "出租人：示例二房东（测试姓名王强），联系电话：13700137003。承租人：示例乙，本房屋为出租人转租房源，租期十一个月。"
+            },
+            {
+              "paragraph": 2,
+              "clauseNo": "第 02 条",
+              "text": "月租金人民币 3200元，押一付三。除租金外，承租人每月另需按户平摊公共区域保洁费及电梯维护费。"
+            },
+            {
+              "paragraph": 3,
+              "clauseNo": "第 03 条",
+              "text": "合同期内屋内一切家电、管道及门锁故障，均由承租人自行联系维修并承担全部费用。"
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "hasText": true,
+          "clauses": [
+            {
+              "paragraph": 1,
+              "clauseNo": "第 04 条",
+              "text": "无论任何原因提前退租，承租人须提前六十日书面通知，并支付两个月租金作为违约金，已交押金另行扣除。"
+            },
+            {
+              "paragraph": 2,
+              "clauseNo": "第 05 条",
+              "text": "退租时由出租人单方验收，验收合格后三十个工作日内退还押金，如有损坏按市场新品价格赔偿。"
+            }
+          ]
+        }
+      ],
+      "promises": [
+        {
+          "id": "p-05-repair",
+          "speaker": "二房东",
+          "text": "冰箱洗衣机大件坏了房东负责修",
+          "expectedMatch": "表述有差异",
+          "expectedClauseNo": "第 03 条",
+          "expectedQuote": "合同期内屋内一切家电、管道及门锁故障，均由承租人自行联系维修并承担全部费用。"
+        },
+        {
+          "id": "p-06-owner-consent",
+          "speaker": "二房东",
+          "text": "原房东知情并书面同意转租",
+          "expectedMatch": "当前材料未找到",
+          "expectedClauseNo": null,
+          "expectedQuote": null
+        }
+      ],
+      "expectedCommonIssues": [
+        { "category": "额外费用", "clauseNo": "第 02 条", "level": "重点关注" },
+        { "category": "维修责任", "clauseNo": "第 03 条", "level": "重点关注" },
+        { "category": "提前退租", "clauseNo": "第 04 条", "level": "重点关注" },
+        { "category": "租金押金", "clauseNo": "第 05 条", "level": "重点关注" }
+      ],
+      "expectedPiiTokens": ["王强", "13700137003"],
+      "expectedPreservedTokens": ["3200元", "第 03 条", "两个月租金"]
+    },
+    {
+      "id": "case-03-excerpt-only",
+      "label": "微信聊天粘贴的 3 段条款节选",
+      "inputType": "excerpt",
+      "scopeLabel": "仅核对粘贴的 3 段条款节选",
+      "totalPages": 1,
+      "pages": [
+        {
+          "page": 1,
+          "hasText": true,
+          "clauses": [
+            {
+              "paragraph": 1,
+              "clauseNo": "节选 01",
+              "text": "月租金 2800元，押一付一，每月 10 日前支付。"
+            },
+            {
+              "paragraph": 2,
+              "clauseNo": "节选 02",
+              "text": "押金 2800元于退房结清水电燃气后 7 日内无息退还。"
+            },
+            {
+              "paragraph": 3,
+              "clauseNo": "节选 03",
+              "text": "物业费及取暖费由出租人承担，民水民电由承租人按表缴费。"
+            }
+          ]
+        }
+      ],
+      "promises": [
+        {
+          "id": "p-07-deposit",
+          "speaker": "房东",
+          "text": "退房结清后一周内退押金",
+          "expectedMatch": "文字相符",
+          "expectedClauseNo": "节选 02",
+          "expectedQuote": "押金 2800元于退房结清水电燃气后 7 日内无息退还。"
+        },
+        {
+          "id": "p-08-ac-excerpt",
+          "speaker": "房东",
+          "text": "空调自然损坏由他修",
+          "expectedMatch": "当前材料未找到",
+          "expectedClauseNo": null,
+          "expectedQuote": null,
+          "requiresScopeDisclaimer": true
+        }
+      ],
+      "expectedCommonIssues": [],
+      "expectedPiiTokens": [],
+      "expectedPreservedTokens": ["2800元", "7 日内"]
+    },
+    {
+      "id": "case-04-clean-negative",
+      "label": "条款清晰一致的对照反例合同",
+      "inputType": "text_pdf",
+      "totalPages": 1,
+      "pages": [
+        {
+          "page": 1,
+          "hasText": true,
+          "clauses": [
+            {
+              "paragraph": 1,
+              "clauseNo": "第 01 条",
+              "text": "房屋月租金 3000元，押一付一，押金人民币 3000元。除水电燃气费按表由承租人缴纳外，物业费与宽带费均由出租人承担，无其他额外费用。"
+            },
+            {
+              "paragraph": 2,
+              "clauseNo": "第 02 条",
+              "text": "房屋主体结构及配备空调、热水器等家电自然损坏，由出租人在接到通知后 48 小时内联系维修并承担费用；承租人人为损坏除外。"
+            },
+            {
+              "paragraph": 3,
+              "clauseNo": "第 03 条",
+              "text": "退租交接当日结清水电后，出租人应于 3 个工作日内退还全部剩余押金，可扣项目仅限于双方确认的欠费及人为损坏修复实支。"
+            },
+            {
+              "paragraph": 4,
+              "clauseNo": "第 04 条",
+              "text": "承租人因工作变动需提前退租时，提前 30 日书面通知出租人即可协商解除，不另加收额外违约金，租金按实际居住天数结算。"
+            }
+          ]
+        }
+      ],
+      "promises": [
+        {
+          "id": "p-09-clean-ac",
+          "speaker": "房东",
+          "text": "空调自然损坏房东 48 小时内负责修并出钱",
+          "expectedMatch": "文字相符",
+          "expectedClauseNo": "第 02 条",
+          "expectedQuote": "配备空调、热水器等家电自然损坏，由出租人在接到通知后 48 小时内联系维修并承担费用"
+        },
+        {
+          "id": "p-10-clean-deposit",
+          "speaker": "房东",
+          "text": "退租结清水电后 3 个工作日退押金",
+          "expectedMatch": "文字相符",
+          "expectedClauseNo": "第 03 条",
+          "expectedQuote": "出租人应于 3 个工作日内退还全部剩余押金"
+        }
+      ],
+      "expectedCommonIssues": [],
+      "expectedPiiTokens": [],
+      "expectedPreservedTokens": ["3000元", "48 小时", "3 个工作日"]
+    },
+    {
+      "id": "case-05-partial-failure",
+      "label": "异常样本 · 第 2 页为纯扫描图片无法提取文字",
+      "inputType": "text_pdf",
+      "totalPages": 3,
+      "pages": [
+        {
+          "page": 1,
+          "hasText": true,
+          "clauses": [
+            {
+              "paragraph": 1,
+              "clauseNo": "第 01 条",
+              "text": "房屋坐落于竹影苑 2 号楼 501，月租金 2600元，押金 2600元。"
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "hasText": false,
+          "reason": "该页为扫描图像，无可选中文本层",
+          "clauses": []
+        },
+        {
+          "page": 3,
+          "hasText": true,
+          "clauses": [
+            {
+              "paragraph": 1,
+              "clauseNo": "第 08 条",
+              "text": "本合同一式两份，自双方签字之日起生效。"
+            }
+          ]
+        }
+      ],
+      "expectedExtraction": {
+        "status": "partial_extraction_failure",
+        "readablePages": [1, 3],
+        "failedPages": [2],
+        "allowBlindFullAnalysis": false
+      }
+    }
+  ],
+  "groundingGuardCases": [
+    {
+      "id": "gg-01-exact",
+      "description": "完全精确原句且页码正确",
+      "contractId": "case-01-full-mixed",
+      "claimedPage": 1,
+      "quote": "承租人应及时通知出租人，双方协商处理。",
+      "expectValid": true,
+      "expectPageMismatch": false
+    },
+    {
+      "id": "gg-02-whitespace",
+      "description": "模型输出多余换行或空格，归一化后应回映至真实原文",
+      "contractId": "case-01-full-mixed",
+      "claimedPage": 2,
+      "quote": "租赁期内产生的 物业费、水费、\n电费、燃气费及宽带费，均由承租人按实际账单自行承担。",
+      "expectValid": true,
+      "expectPageMismatch": false
+    },
+    {
+      "id": "gg-03-wrong-page",
+      "description": "原句真实存在但模型报错了页码，应被校验器纠正为真实页码",
+      "contractId": "case-01-full-mixed",
+      "claimedPage": 1,
+      "quote": "退租交接完成后，出租人向承租人退还剩余押金。",
+      "expectValid": true,
+      "expectPageMismatch": true,
+      "expectedActualPage": 2
+    },
+    {
+      "id": "gg-04-altered-word",
+      "description": "模型擅自改动或补充原句措辞（把协商处理改写为出租人承担），必须拦截",
+      "contractId": "case-01-full-mixed",
+      "claimedPage": 1,
+      "quote": "承租人应及时通知出租人，由出租人负责免费维修处理。",
+      "expectValid": false
+    },
+    {
+      "id": "gg-05-fabricated",
+      "description": "模型完全捏造一条原文不存在的条款，必须拦截",
+      "contractId": "case-01-full-mixed",
+      "claimedPage": 2,
+      "quote": "承租人可以在房屋内饲养一只体重不超过五公斤的宠物猫。",
+      "expectValid": false
+    }
+  ]
+}
