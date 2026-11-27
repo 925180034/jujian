@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 300" width="540" height="300" role="img" aria-label="28平方米一居户型示意，长7米、宽4米，左侧为起居寝室，右侧为厨房与卫生间">
+<defs>
+<pattern id="grid" width="15" height="15" patternUnits="userSpaceOnUse"><path d="M15 0H0v15" fill="none" stroke="#729cd0" stroke-width=".7" opacity=".38"/></pattern>
+<pattern id="major" width="75" height="75" patternUnits="userSpaceOnUse"><rect width="75" height="75" fill="url(#grid)"/><path d="M75 0H0v75" fill="none" stroke="#8fb4da" stroke-width=".8" opacity=".46"/></pattern>
+<pattern id="wet" width="11" height="11" patternUnits="userSpaceOnUse"><path d="M0 11 11 0" stroke="#9abddd" stroke-width=".7" opacity=".55"/></pattern>
+<pattern id="rug" width="5" height="4" patternUnits="userSpaceOnUse"><path d="M0 1h2" stroke="#b5cbe1" opacity=".6"/></pattern>
+</defs>
+<rect width="540" height="300" fill="#254e86"/><rect width="540" height="300" fill="url(#major)"/>
+<g stroke="#afc9e2" stroke-width="1.1" fill="none"><path d="M88 26v23m350-23v22M82 34h153m46 0h163M87 39l7-10m341 10 7-10M61 52h20M61 252h20M69 46v75m0 50v88m-5-202 10-8m-10 207 10-8"/></g>
+<g fill="#d9e7f4" font-family="Menlo,monospace" font-size="12"><text x="260" y="38" text-anchor="middle">7 000</text><text transform="translate(74 147) rotate(-90)" text-anchor="middle">4 000</text></g>
+<g fill="#315989" stroke="#dfebf3" stroke-width="1.6"><rect x="89" y="52" width="350" height="200"/><rect x="337" y="53" width="100" height="90" fill="url(#wet)"/></g>
+<!-- Structure: gaps in the perimeter correspond to openings. -->
+<g stroke="#ebf0ea" stroke-width="6" fill="none" stroke-linecap="square"><path d="M89 95V52h46m106 0h198v200h-29m-42 0H89V190m0-1V95"/><path d="M338 52v90h39m31 0h31M338 142v20m0 40v50"/></g>
+<g stroke="#e5eef7" stroke-width="1.3" fill="none"><path d="M137 49h102v7H137Zm51 0v7m-51-4h102M368 251v-40a40 40 0 0 1 40 40M339 163h39a39 39 0 0 1-39 39m38-61v-28a28 28 0 0 1 28 28"/></g>
+<g stroke="#d0e2ec" fill="none" stroke-width="1.4"><rect x="100" y="65" width="80" height="99" rx="1.3"/><path d="M101 92h78m-77 5h76m-13-4 14 13"/><rect x="106" y="70" width="29" height="15" rx="3"/><rect x="144" y="70" width="29" height="15" rx="3"/>
+<rect x="185" y="66" width="23" height="22"/><circle cx="196" cy="77" r="6"/>
+<rect x="193" y="179" width="57" height="45" fill="url(#rug)"/><rect x="207" y="188" width="28" height="24" rx="5"/>
+<rect x="119" y="205" width="64" height="36" rx="3"/><rect x="124" y="234" width="54" height="6" rx="2"/><path d="M125 233v-23h24v23m0-23h27v23"/><path d="M120 208h5v25h-5m56-25h6v25h-6"/>
+<rect x="258" y="67" width="59" height="24"/><path d="M264 67v24m47-24v24"/><path d="M275 96h25q-1 12-12 12t-13-12Z"/>
+<path d="M344 58h52v36h-52Z"/><path d="m347 62 46 29m0-29-45 29"/><circle cx="369" cy="76" r="2"/>
+<rect x="407" y="59" width="23" height="9" rx="2"/><path d="M410 69q-6 20 9 20t8-20Z"/>
+<path d="M414 108h20v25h-20Z"/><ellipse cx="424" cy="121" rx="6" ry="9"/>
+<path d="M405 149h28v90h-28Z"/><rect x="409" y="155" width="20" height="24"/><circle cx="419" cy="163" r="4"/><circle cx="419" cy="173" r="3"/><rect x="408" y="203" width="21" height="24" rx="2"/><path d="M401 199v-5h9"/>
+</g>
+<g fill="#edf3fc" font-family="system-ui,sans-serif" text-anchor="middle" font-size="15"><text x="246" y="147">起居室</text><text x="378" y="107" font-size="11">卫浴</text><text x="371" y="193" font-size="12">厨房</text></g>
+<g fill="none" stroke="#c6dceb" stroke-width="1.2"><path d="M25 139h54m366 0h61" stroke-dasharray="7 4 1 4"/><circle cx="27" cy="139" r="9"/><circle cx="507" cy="139" r="9"/><path d="m487 65 6-22 7 22-7-6Z"/><path d="M493 43v16" stroke-width="2"/><path d="M88 276h80m-80-3v6m40-6v6m40-6v6"/></g>
+<g fill="#d5e7f6" text-anchor="middle" font-family="monospace" font-size="10"><text x="27" y="143">A</text><text x="507" y="143">A</text><text x="493" y="36">N</text><text x="88" y="290">0</text><text x="168" y="290">1.6m</text></g>
+</svg>

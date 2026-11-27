@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "od-design-system-project/v1",
+  "id": "jujian",
+  "name": "居间 · 现代居住档案",
+  "category": "Consumer & Lifestyle",
+  "description": "面向看房、签约和空间布置的响应式设计基线。",
+  "source": {
+    "type": "github",
+    "url": "https://github.com/925180034/jujian",
+    "branch": "main"
+  },
+  "files": {
+    "design": "DESIGN.md",
+    "tokens": "tokens.css"
+  }
+}

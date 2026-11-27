@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 306" width="600" height="306" role="img" aria-label="暖黄色的午后窗光照过敞开的窗扇，窗台上有一盆绿植和两本书">
+<defs>
+  <pattern id="grain" patternUnits="userSpaceOnUse" width="7" height="7"><circle cx="1" cy="2" r=".65" fill="#553915" opacity=".25"/><circle cx="5" cy="5" r=".5" fill="#fff6d6" opacity=".8"/></pattern>
+  <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse"><path d="m-2 7 9-9" fill="none" stroke="#60513a" stroke-width=".7" opacity=".54"/></pattern>
+  <pattern id="slats" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M3 0v12" stroke="#645746" stroke-width="2"/></pattern>
+  <clipPath id="scene"><rect x="111" y="15" width="339" height="189"/></clipPath>
+  <g id="leaf"><path d="M0 0Q-7-21-25-21Q-21-6 0 0Z" fill="#45482d"/><path d="m-2-2-18-15" fill="none" stroke="#a49d6d" stroke-width=".9"/></g>
+</defs>
+<rect width="600" height="306" fill="#e9c57e"/>
+<path d="M0 0h112v201L0 258Z" fill="#d5a960"/><path d="M0 0h43L0 121Z" fill="url(#hatch)"/>
+<path d="m466 0 134 0v190l-134 47Z" fill="#f6dca0"/><path d="M479 0h34l-25 238-18 9Z" fill="#d3b17b"/>
+<rect x="98" y="0" width="367" height="218" fill="#675b3f"/>
+<rect x="107" y="6" width="350" height="202" fill="#f2d599"/>
+<g clip-path="url(#scene)"><rect x="111" y="15" width="339" height="189" fill="#f8e5b4"/>
+<circle cx="353" cy="61" r="25" fill="#e7b65e"/>
+<g fill="#d2c293" stroke="#b4a780" stroke-width="1.2">
+ <path d="M113 141v-35h31V83h37v28h18V93h30v61"/><path d="M286 135V99h25V83h24v46h20V92h29v-9h21v50h47v72H286Z"/>
+</g>
+<path d="m93 153 83-32 65 13 49 26v54H93Z" fill="#b6b092"/>
+<path d="m181 150 50-20 36 9 27 14v56H179Z" fill="#a49470"/>
+<g fill="#e9dcad" stroke="#938663" stroke-width="1"><path d="M220 162h72v48h-72zM291 158l43-18 82 7v63H291Z"/><path d="m284 158 48-23 93 10-7 5-83-8-38 17Z"/></g>
+<g fill="#958969"><path d="M236 171h7v10h-7zm17 0h7v10h-7zm63-11h7v11h-7zm19 0h7v11h-7zm19 0h7v11h-7zm19 0h7v11h-7z"/></g>
+<g fill="#838b65"><circle cx="114" cy="159" r="24"/><circle cx="136" cy="171" r="29"/><circle cx="161" cy="157" r="19"/><circle cx="165" cy="183" r="26"/><circle cx="427" cy="181" r="33"/><circle cx="451" cy="157" r="21"/></g>
+<g fill="none" stroke="#5e6650" stroke-width="1.8"><path d="M128 202q0-26-16-40m17 28 13-17m283 30 12-36m-8 26-11-14"/></g>
+</g>
+<!-- The open casement and its dark lower rail cast a diagonal across the ledge. -->
+<g stroke="#4d4734" stroke-linejoin="round">
+<path d="m106 5 46 15v171l-46 16Z" fill="#bd9c64" stroke-width="3"/>
+<path d="m113 15 32 10v160l-32 11Z" fill="#ede0ad" stroke-width="2"/><path d="m118 21 24 8v150l-24 8Z" fill="#b9c4a6"/>
+<path d="m113 99 32 1v6l-32 2Z" fill="#7a6b49" stroke-width="1.5"/>
+<path d="M259 5h12v201h-12z" fill="#75664a" stroke-width="2"/><path d="M264 5h3v201h-3" fill="#e8cc93" stroke="none"/>
+<path d="M151 94h302v8H151Z" fill="#8d7a52" stroke-width="2"/>
+<path d="m450 8 49-21v242l-49-24Z" fill="#ac8d5c" stroke-width="3"/>
+<path d="m456 16 34-15v207l-34-14Z" fill="#eac888" stroke-width="2"/><path d="m461 23 23-10v182l-23-9Z" fill="#ead9ab"/>
+<path d="m457 93 32-2v9l-32 1Z" fill="#8d7853" stroke-width="1.6"/>
+</g>
+<path d="m57 222 404-21 97 13-436 40-101-8Z" fill="#eddaa9" stroke="#665b42" stroke-width="2"/>
+<path d="m21 246 101 8 436-40v6l-436 41-101-8Z" fill="#9a8560" stroke="#665b42" stroke-width="2"/>
+<path d="m92 260 316-29-139 75H0v-14Z" fill="#b79257"/>
+<path d="m138 257 27-2-96 51H30Zm144-13 21-2-101 64h-30Zm133-12 18-2-110 76h-21Z" fill="#f5dda4"/>
+<path d="m108 291 254-27 6 4-265 28Z" fill="#f4d99d"/>
+<!-- Two cloth-bound volumes. -->
+<g stroke="#58513b" stroke-width="1.7" stroke-linejoin="round"><path d="m143 217 68-7 26 8-68 8Z" fill="#a55c3f"/><path d="m169 226 68-8v5l-68 8Z" fill="#f0e1bb"/><path d="m143 217 26 9v5l-26-10Z" fill="#7f4935"/>
+<path d="m157 209 53-5 20 6-53 6Z" fill="#74806a"/><path d="m177 216 53-6v5l-53 6Z" fill="#e8dabe"/><path d="m157 209 20 7v5l-20-8Z" fill="#6a775f"/></g>
+<!-- Potted rubber plant. -->
+<path d="m359 214 38-4 34 5-39 5Z" fill="#b19b72"/>
+<g stroke="#4a4b2f" stroke-width="2.8" fill="none" stroke-linecap="round"><path d="M384 193q4-46-5-92m5 69q5-28 27-45m-27 36q-9-24-27-30m26 17q10-22 23-32m-25 15q-11-17-19-19"/></g>
+<g><use href="#leaf" x="379" y="117" transform="rotate(18 379 117)"/><use href="#leaf" x="382" y="139" transform="rotate(28 382 139)"/><use href="#leaf" x="361" y="133" transform="rotate(-20 361 133)"/><use href="#leaf" x="377" y="155" transform="rotate(-17 377 155)"/><use href="#leaf" transform="translate(388 151) scale(-1 1) rotate(-2)"/><use href="#leaf" transform="translate(400 133) scale(-.9 .9)"/><use href="#leaf" transform="translate(392 162) scale(-1 .8) rotate(-22)"/><use href="#leaf" transform="translate(377 106) scale(.83 1) rotate(33)"/></g>
+<path d="m367 184 34-3-2 29q-13 7-26 2Z" fill="#b47852" stroke="#655037" stroke-width="2"/><path d="m368 185 10 1 3 26-8-1Z" fill="url(#hatch)"/>
+<ellipse cx="384" cy="183" rx="18" ry="4" fill="#72533d" stroke="#655037" stroke-width="2"/><path d="m383 185 1-8" stroke="#565135" stroke-width="3"/>
+<rect width="600" height="306" fill="url(#grain)"/>
+</svg>

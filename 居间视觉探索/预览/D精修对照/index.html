@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>D 精修前后 · 居间</title><link rel="stylesheet" href="../../design-systems/jujian/tokens.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 var(--font-body)}main,header>div{max-width:1560px;margin:auto;padding-inline:clamp(16px,5vw,76px)}header{background:var(--surface);border-bottom:1px solid var(--border)}header>div{height:64px;display:flex;align-items:center;justify-content:space-between}a{color:var(--accent);text-underline-offset:4px}a:focus-visible,button:focus-visible{outline:3px solid var(--focus-color);outline-offset:3px}button{font:inherit;cursor:pointer}.brand{display:inline-flex;align-items:center;gap:8px;font:600 24px var(--font-display);color:var(--accent)}.brand svg{width:32px;height:32px}header a,figcaption a{font-size:14px}h1{font:560 clamp(30px,4vw,56px)/1.2 var(--font-display);margin:32px 0 8px}p{margin:0;color:var(--fg-2)}.tabs{display:flex;border-bottom:1px solid var(--border);gap:22px;margin:20px 0 18px}.tabs button{background:none;color:var(--muted);border:0;border-bottom:3px solid transparent;min-height:48px;padding:0 2px}.tabs button[aria-pressed=true]{color:var(--accent);border-color:currentColor;font-weight:650}.detail{display:flex;justify-content:space-between;gap:24px;align-items:baseline;margin-bottom:18px}.detail a{white-space:nowrap}.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}.sample{padding:16px;margin:0;background:var(--surface);border:1px solid var(--border);border-radius:8px}.sample> a{display:block;text-align:center}.sample img{display:block;margin:auto;width:100%;max-width:390px;height:auto;border:1px solid var(--border)}.wide .sample img{max-width:100%}figcaption{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:0 0 12px}.sample figcaption b{font-size:17px}.extra{margin:20px 0 36px}.extra a{margin-right:16px}main{padding-bottom:32px}.mobile-toggle{display:none}
+@media(max-width:720px){.pair{grid-template-columns:1fr}.sample{padding:10px}.sample[hidden]{display:none}.mobile-toggle{display:flex;gap:6px;margin-bottom:10px}.mobile-toggle button{height:44px;border:1px solid var(--border-control);background:var(--surface);padding:0 12px;border-radius:4px;color:var(--fg)}.mobile-toggle [aria-pressed=true]{background:var(--accent);color:var(--surface)}.detail{display:block}.detail a{display:inline-flex;padding:6px 0}.tabs{gap:16px}.tabs button{font-size:15px}}
+</style></head><body>
+<header><div><span class="brand"><svg viewBox="0 0 35 35" aria-hidden="true"><path d="M3 29V5h22v24M3 29h11V13l16-6v22H19" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>居间</span><a href="../../index.html">返回设计选型板</a></div></header>
+<main><h1>现代居住档案 · 精修对照</h1><p>同一套房源，同一视口。点开截图可查看原尺寸。</p>
+<nav class="tabs" aria-label="比较页面"><button data-id="home">产品首页</button><button data-id="contract">合同分析</button><button data-id="space">空间工作台</button></nav>
+<div class="detail"><p id="desc"></p><a id="live" href="../../d.html">操作精修样板 ↗</a></div>
+<div class="mobile-toggle" aria-label="查看版本"><button data-side="前">精修前</button><button data-side="后">精修后</button></div>
+<div class="pair" id="pair"></div>
+<div class="extra" id="extra"></div>
+</main><script>
+const views={home:['首页','390 × 844','房源资料与下一步行动分开呈现。当前预约和复看清单共用一条操作栏，右上方可切换六个租住阶段。'],contract:['合同','390 × 844','待确认摘要改用琥珀色。原文标明页码和条款，附判断依据。清单与确认记录可以独立更新。'],space:['工作台','1440 × 1320','同一套布局可在平面及三维视图中检查。家具状态、占用冲突与新增预算都能在工作台内核对。']};
+const media=matchMedia('(max-width:720px)');
+let view='home',side='后';
+function draw(){
+ const key=location.hash.slice(1);view=Object.hasOwn(views,key)?key:'home';
+ const [name,size,description]=views[view];
+ document.querySelector('#desc').textContent=description;
+ document.querySelector('#live').href='../../d.html#'+view;
+ document.querySelectorAll('[data-id]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===view)));
+ document.querySelectorAll('[data-side]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.side===side)));
+ const pair=document.querySelector('#pair');pair.classList.toggle('wide',view==='space');
+ pair.innerHTML=['前','后'].map(s=>{
+ const file=name+'精修'+s+'.png';
+ return '<figure class="sample" '+(media.matches&&side!==s?'hidden':'')+'><figcaption><b>精修'+s+'</b><a href="'+file+'">'+size+' ↗</a></figcaption><a href="'+file+'"><img src="'+file+'" alt="'+name+'精修'+s+'真实页面截图"></a></figure>';
+ }).join('');
+ document.querySelector('#extra').innerHTML=view==='space'?'<a href="空间三维.png">查看三维视图截图 ↗</a>':'';
+}
+document.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{location.hash=b.dataset.id});
+document.querySelectorAll('[data-side]').forEach(b=>b.onclick=()=>{side=b.dataset.side;draw()});
+media.addEventListener('change',draw);window.addEventListener('hashchange',draw);draw();
+</script></body></html>

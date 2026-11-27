@@ -1,0 +1,21 @@
+{
+  "room-original.jpg": {
+    "title": "Messy UVA dorm",
+    "author": "Packer1028",
+    "license": "CC0",
+    "source": "https://commons.wikimedia.org/wiki/File:Messy_UVA_dorm.jpg",
+    "use": "公开授权的真实居室照片，仅用于素材压力测试"
+  },
+  "contract-sample.jpg": {
+    "title": "住宅租赁合同 · JJ–402",
+    "source": "为本次探索编写的虚构六条合同与低清整页扫描样本"
+  },
+  "flat-original.jpg": {
+    "title": "Flat",
+    "author": "IFERREIRO",
+    "source": "https://commons.wikimedia.org/wiki/File:Flat.jpg",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "changes": "Original file unmodified."
+  }
+}

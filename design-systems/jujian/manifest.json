@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "od-design-system-project/v1",
+  "id": "jujian",
+  "name": "居间 · 现代居住档案",
+  "category": "Consumer & Lifestyle",
+  "description": "Modern Living Archive · 0.1.0 · 居间的任务首页、合同批注与空间布置设计系统。",
+  "source": {
+    "type": "github",
+    "url": "https://github.com/925180034/jujian",
+    "branch": "main"
+  },
+  "files": {
+    "design": "DESIGN.md",
+    "tokens": "tokens.css"
+  },
+  "assetsDir": "assets",
+  "preview": {
+    "dir": "reference",
+    "pages": [
+      {
+        "path": "reference/home/index.html",
+        "role": "interactive",
+        "title": "任务首页"
+      },
+      {
+        "path": "reference/home/full.png",
+        "role": "screenshot",
+        "title": "任务首页 · 全页"
+      },
+      {
+        "path": "reference/contract/index.html",
+        "role": "interactive",
+        "title": "合同分析"
+      },
+      {
+        "path": "reference/contract/full.png",
+        "role": "screenshot",
+        "title": "合同分析 · 全页"
+      },
+      {
+        "path": "reference/workspace/index.html",
+        "role": "interactive",
+        "title": "空间工作台"
+      },
+      {
+        "path": "reference/workspace/full.png",
+        "role": "screenshot",
+        "title": "空间工作台 · 全页"
+      },
+      {
+        "path": "reference/workspace/editor.html",
+        "role": "interactive",
+        "title": "空间画布与属性面板"
+      }
+    ]
+  }
+}

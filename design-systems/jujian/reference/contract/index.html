@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>合同分析 · 居间</title>
+<script>
+function packageFile(path) {
+  const address = new URL(location.href);
+  if (address.pathname.endsWith('/static') && address.searchParams.has('path')) {
+    address.hash = '';
+    address.searchParams.set('path', path);
+    return address.href;
+  }
+  return new URL('../../' + path, location.href).href;
+}
+function loadStyle(path) {
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = packageFile(path);
+  document.head.append(link);
+}
+const favicon = document.createElement('link');
+favicon.rel = 'icon';
+favicon.href = packageFile('assets/brand/logo.svg');
+document.head.append(favicon);
+loadStyle('tokens.css');
+loadStyle('assets/ui/living.css');
+</script>
+</head>
+<body data-start="contract">
+<header class="mast">
+  <div class="mast-inner">
+    <a class="identity" href="#home" aria-label="居间首页"><img id="brand-mark" alt=""><span>居间</span></a>
+    <nav class="top-nav" aria-label="产品导航"></nav>
+  </div>
+</header>
+<main id="content" class="container" tabindex="-1"></main>
+<nav class="bottom-nav" aria-label="移动端产品导航"></nav>
+<dialog id="drawer" aria-labelledby="drawer-heading"><div class="drawer-head"><h2 id="drawer-heading"></h2><button type="button" class="icon-button" data-action="close" aria-label="关闭">×</button></div><div id="drawer-content"></div></dialog>
+<p class="toast" id="notice" role="status"></p>
+<noscript>请启用 JavaScript 以使用交互样板。</noscript>
+<script>
+document.querySelector('#brand-mark').src = packageFile('assets/brand/logo.svg');
+for (const path of ['assets/ui/sample-data.js', 'assets/ui/living.js']) {
+  const script = document.createElement('script');
+  script.async = false;
+  script.src = packageFile(path);
+  document.body.append(script);
+}
+</script>
+</body></html>
