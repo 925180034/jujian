@@ -9,7 +9,7 @@
 - [信息架构与业务流程](docs/IA.md) · 已定稿。首版导航、多房隔离、看房到合同核对的主流程、状态机与异常回退。
 - [技术可行性验证](docs/FEASIBILITY.md) · 第四阶段待补测项，以及没有安卓手机时的验证办法。
 - [合同分析 AI 设计与评测](docs/AI_DESIGN.md) · 已记录本地脱敏和引文校验结果，真实模型评测后补。
-- **[技术架构](docs/ARCHITECTURE.md) · [数据模型](docs/DATA_MODEL.md) · [开发顺序](docs/ROADMAP.md)** · 当前第五阶段草案，按单设备看房与合同核对设计。仓库级约定见 [AGENTS.md](AGENTS.md)。
+- **[技术架构](docs/ARCHITECTURE.md) · [数据模型](docs/DATA_MODEL.md) · [开发顺序](docs/ROADMAP.md)** · 第五阶段 v0.1 已定稿。第六阶段从「建档与现场记录」开始，输入输出和验收用例已写入开发计划。仓库级约定见 [AGENTS.md](AGENTS.md)。
 
 ## 预览样板
 
