@@ -190,7 +190,11 @@ function Visit({ data, check, onSwitch, onNewHouse, onSelect, onStatus, onRecord
       <div className="inline-actions"><button className="text-button" onClick={onSwitch}>切换房屋</button>
         <button className="secondary-button" onClick={onNewHouse}><Icon name="add"/>新建房屋</button></div>
     </div>
-    <div className="visit-actions"><button className="primary-button" onClick={onReview} disabled={busy}>结束本次看房<Icon name="arrow"/></button>
+    <div className="visit-actions">
+      {check && <div className="quick-record"><button className="primary-button" onClick={() => onRecord(check)} disabled={busy}
+        aria-describedby="quick-record-topic"><Icon name="add"/>记一条</button>
+        <span className="muted" id="quick-record-topic">{check.title}</span></div>}
+      <button className="text-button" onClick={onReview} disabled={busy}>结束本次看房<Icon name="arrow"/></button>
       <button className="text-button" onClick={onTodos} disabled={busy}>复看待办（{data.todos.filter(todo => !todo.done && !historicalTodo(todo, data.contracts[0]?.id)).length}）</button>
       <button className="text-button" onClick={onContracts} disabled={busy}><Icon name="contract"/>核对合同</button></div>
     <div className="checklist-layout">
@@ -207,7 +211,7 @@ function Visit({ data, check, onSwitch, onNewHouse, onSelect, onStatus, onRecord
         <div className="status-options" role="group" aria-label="检查状态">{options.map(status => <button key={status}
           aria-pressed={check.status === status} disabled={busy} onClick={() => onStatus(check, status)}>{status}</button>)}</div>
         <div className="section-head findings-heading"><h3>现场记录</h3>
-          <button className="primary-button" onClick={() => onRecord(check)}><Icon name="add"/>添加记录</button></div>
+          <button className="text-button" onClick={() => onRecord(check)}><Icon name="add"/>添加记录</button></div>
         {hasRecordDraft(check, data.findings) && <button className="text-button" onClick={() => onRecord(check)}>查看未保存的草稿</button>}
         {records.length ? <ul className="finding-list">{records.map(record => <li className="finding-card" key={record.id}>
           <div className="finding-meta"><strong>{record.kind}{record.speaker && ' · ' + record.speaker}</strong>

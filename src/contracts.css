@@ -19,6 +19,10 @@
 .contract-group .section-head h2,.contract-original h2 { font-size:var(--text-section); }
 .contract-categories,.contract-empty,.unlinked-promise small,.contract-original small,.contract-reason small { color:var(--muted); }
 .contract-categories,.contract-empty { padding-block:var(--space-2); }
+.visit-record-picker summary { cursor:pointer; color:var(--accent); font-weight:var(--weight-semibold); padding-block:var(--space-3); }
+.visit-record-picker button { width:100%; display:grid; gap:var(--space-1); text-align:start; padding:var(--space-3); background:var(--surface); border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+.visit-record-picker button:hover { background:var(--surface-hover); }
+.visit-record-picker small { color:var(--muted); }
 .contract-original { border:1px solid var(--border); background:var(--surface); padding:var(--space-5); border-radius:var(--radius-panel); min-width:0; }
 .contract-original-label { color:var(--muted); font-size:var(--text-caption); }
 .contract-original h2 { margin-block:var(--space-3) var(--space-5); }

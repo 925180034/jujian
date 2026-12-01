@@ -588,7 +588,8 @@ function sameQuote(a?: Quote, b?: Quote) {
 
 function sameItemContent(a: ContractItemDraft, b: ContractItemDraft) {
   return a.question === b.question && a.category === b.category &&
-    a.promiseId === b.promiseId && a.promiseRevision === b.promiseRevision && a.comparison === b.comparison && sameQuote(a.quote, b.quote);
+    a.promiseId === b.promiseId && a.promiseRevision === b.promiseRevision &&
+    (a.sourceKind ?? '对方承诺') === (b.sourceKind ?? '对方承诺') && a.comparison === b.comparison && sameQuote(a.quote, b.quote);
 }
 
 // Early v3 records stored answers only on the linked follow-up, without point-in-time context.
@@ -597,8 +598,8 @@ function restoreItem(item: ContractItem, linked?: FollowUp): ContractItem {
 }
 
 function evidenceContext(item: ContractItem): ContractEvidenceContext {
-  const { question, contentRevision, category, comparison, promiseText, quote } = item;
-  return { question, contentRevision, category, comparison, promiseText, quote };
+  const { question, contentRevision, category, comparison, promiseText, sourceKind, quote } = item;
+  return { question, contentRevision, category, comparison, promiseText, sourceKind, quote };
 }
 
 function validateItem(version: ContractVersion, draft: ContractItemDraft) {
@@ -606,33 +607,38 @@ function validateItem(version: ContractVersion, draft: ContractItemDraft) {
   if (draft.quote) validateQuote(version, draft.quote);
   if (draft.promiseId) {
     if (draft.category !== undefined || !draft.comparison || !comparisons.includes(draft.comparison) || !draft.promiseRevision) {
-      throw new Error('请确认要核对的现场承诺及对照结果。');
+      throw new Error('请确认要核对的现场记录及对照结果。');
     }
     if ((draft.comparison === '当前材料未找到') === Boolean(draft.quote)) {
       throw new Error('请选择与对照结果相符的原句或材料范围。');
     }
   } else if (!draft.category || !contractCategories.includes(draft.category) ||
-      draft.promiseId !== undefined || draft.promiseRevision !== undefined || draft.comparison !== undefined) {
+      draft.promiseId !== undefined || draft.promiseRevision !== undefined || draft.sourceKind !== undefined || draft.comparison !== undefined) {
     throw new Error('请选择这条待问问题的类别。');
   }
 }
 
 async function promiseSnapshot(tx: Write, houseId: string, draft: ContractItemDraft, stored?: ContractItem) {
   if (!draft.promiseId) return {};
+  const kind = draft.sourceKind ?? '对方承诺';
   if (stored?.promiseId === draft.promiseId && stored.promiseRevision === draft.promiseRevision) {
-    return { promiseText: stored.promiseText, promiseSpeaker: stored.promiseSpeaker };
+    if ((stored.sourceKind ?? '对方承诺') !== kind) throw scopeError();
+    const { promiseText, promiseSpeaker, sourceVisitId, sourceCreatedAt, sourceCheckTitle } = stored;
+    return { promiseText, promiseSpeaker, sourceVisitId, sourceCreatedAt, sourceCheckTitle };
   }
   const finding = await tx.objectStore('findings').get(draft.promiseId);
-  if (!finding || finding.houseId !== houseId || finding.kind !== '对方承诺' || finding.revision !== draft.promiseRevision) {
-    throw changeError('SourceChangedError', '现场承诺已变更或不属于此房，请重新选择。');
+  if (!finding || finding.houseId !== houseId || finding.kind !== kind || finding.revision !== draft.promiseRevision) {
+    throw changeError('SourceChangedError', '现场记录已变更或不属于此房，请重新选择。');
   }
-  return { promiseText: finding.body, promiseSpeaker: finding.speaker };
+  const check = await readCheck(tx, houseId, finding.visitId, finding.checkId);
+  return { promiseText: finding.body, promiseSpeaker: finding.speaker, sourceVisitId: finding.visitId,
+    sourceCreatedAt: finding.createdAt, sourceCheckTitle: check.title };
 }
 
 export async function saveContractItem(houseId: string, versionId: string, itemId: string, input: ContractItemDraft, expectedRevision: number): Promise<void> {
   // Only accept editable fields. Ownership, snapshots and verification history come from storage.
-  const { attention, category, promiseId, promiseRevision, comparison, quote } = input;
-  const draft = { question: input.question.trim(), attention, category, promiseId, promiseRevision, comparison, quote };
+  const { attention, category, promiseId, promiseRevision, sourceKind, comparison, quote } = input;
+  const draft = { question: input.question.trim(), attention, category, promiseId, promiseRevision, sourceKind, comparison, quote };
   await transact('readwrite', async tx => {
     const version = await currentContract(tx, houseId, versionId);
     validateItem(version, draft);
@@ -650,7 +656,7 @@ export async function saveContractItem(houseId: string, versionId: string, itemI
     const snapshot = await promiseSnapshot(tx, houseId, draft, stored);
     if (promiseId) {
       const linked = await items.index('byPromise').getKey([houseId, versionId, promiseId]);
-      if (linked && linked !== itemId) throw changeError('ConflictError', '本版本已有这条承诺的核对项，请打开已有记录。');
+      if (linked && linked !== itemId) throw changeError('ConflictError', '本版本已有这条现场记录的核对项，请打开已有记录。');
     }
     const item: ContractItem = {
       ...draft, ...snapshot, id: itemId, houseId, versionId,

@@ -84,7 +84,7 @@ function SavedContext({ context, item, version, onRead, basisQuote }: {
   const sameQuote = quote && basisQuote && quote.segmentId === basisQuote.segmentId && quote.start === basisQuote.start && quote.end === basisQuote.end;
   return <div className="contract-evidence-context"><small>当时的问题</small><p>{context.question}</p>
     {item.contentRevision !== context.contentRevision && <>
-      {context.promiseText && <blockquote className="contract-promise"><small>当时的现场承诺</small>{context.promiseText}</blockquote>}
+      {context.promiseText && <blockquote className="contract-promise"><small>当时的{context.sourceKind ?? '对方承诺'}</small>{context.promiseText}</blockquote>}
       {quote && !sameQuote && <><blockquote className="contract-citation">{quote.text}</blockquote>
         <LocationButton version={version} quote={quote} onRead={onRead}/></>}
       {!quote && <small>当时未选原句 · {analysisRange(version, item)}</small>}
@@ -113,8 +113,9 @@ type RowActions = {
   onChanged: () => Promise<void>;
 };
 
-function ReviewItem({ item, version, todo, readonly, onRead, onEdit, onVerify, onTodo, onReply, onChanged }: RowActions & {
+function ReviewItem({ item, version, todo, readonly, visitOrigin, onRead, onEdit, onVerify, onTodo, onReply, onChanged }: RowActions & {
   item: ContractItem; version: ContractVersion; todo?: FollowUp; readonly: boolean;
+  visitOrigin?: { visitLabel: string; checkTitle?: string; createdAt: number };
 }) {
   const { busy, error, run } = useContractWrite(onChanged);
   const recent = item.history.at(-1);
@@ -128,8 +129,12 @@ function ReviewItem({ item, version, todo, readonly, onRead, onEdit, onVerify, o
       <span>{item.category || item.comparison}</span>
     </div>
     {item.promiseId && <blockquote className="contract-promise">
-      <small>现场承诺{item.promiseSpeaker && ' · ' + item.promiseSpeaker}</small>{item.promiseText}
+      <small>{item.sourceKind ?? '对方承诺'}{item.promiseSpeaker && ' · ' + item.promiseSpeaker}</small>{item.promiseText}
     </blockquote>}
+    {visitOrigin && <details className="contract-reason"><summary>查看到访出处</summary>
+      <p>{[visitOrigin.visitLabel, visitOrigin.checkTitle, item.sourceKind ?? '对方承诺'].filter(Boolean).join(' · ')}<br/>
+        <time dateTime={new Date(visitOrigin.createdAt).toISOString()}>{dateFormat.format(visitOrigin.createdAt)}</time></p>
+    </details>}
     {item.quote ? <div className="contract-item-source">
       <blockquote className="contract-citation">{item.quote.text}</blockquote>
       <LocationButton version={version} quote={item.quote} onRead={onRead}/>
@@ -137,8 +142,8 @@ function ReviewItem({ item, version, todo, readonly, onRead, onEdit, onVerify, o
     <h3>{item.question}</h3>
     <details className="contract-reason"><summary>查看判断依据</summary>
       <p>{item.analysis && !item.analysis.edited ? item.analysis.reason : item.category ? categoryReasons[item.category] :
-        item.comparison === '表述有差异' ? '对照现场原话与所选条款，向承诺人确认两处表述的具体差别。' :
-        item.comparison === '文字相符' ? '租客已将这条现场承诺与所引原句逐字对照。' : '请对方指出约定所在的条款，或补充书面约定。'}</p>
+        item.comparison === '表述有差异' ? '对照现场记录与所选条款，向对方确认两处表述的具体差别。' :
+        item.comparison === '文字相符' ? '租客已将这条现场记录与所引原句逐字对照。' : '请对方指出约定所在的条款，或补充书面约定。'}</p>
       <small>{item.analysis ? (item.analysis.edited ? '来自自动分析 · 租客采纳后已修改' : '来自自动分析 · 租客已采纳') : '本项由租客手动记录'} · V{version.number}</small>
     </details>
     <div className="contract-status" aria-label="处理进度">
@@ -230,8 +235,14 @@ function VersionReview({ version, house, data, readonly, onChanged, onTodo, init
 }) {
   const [panel, setPanel] = useState<Panel>();
   const items = data.contractItems.filter(item => item.houseId === house.id && item.versionId === version.id);
-  const promises = data.visits.flatMap(visit => visit.findings).filter(finding => finding.houseId === house.id && finding.kind === '对方承诺');
+  const records = data.visits.flatMap(({ findings, checks }, index) => findings.filter(f => f.houseId === house.id).map(finding => ({
+    finding, visitLabel: index === 0 ? '首次到访' : '第 ' + (index + 1) + ' 次到访',
+    checkTitle: checks.find(check => check.id === finding.checkId)?.title,
+  })));
+  const promises = records.map(row => row.finding).filter(finding => finding.kind === '对方承诺');
   const linked = new Set(items.map(item => item.promiseId));
+  const available = records.filter(row => !linked.has(row.finding.id)).reverse();
+  const hasObservations = available.some(row => row.finding.kind === '现场观察');
   const close = () => setPanel(undefined);
   const read = (quote: Quote) => setPanel({ type: 'read', quote });
   useEffect(() => {
@@ -240,13 +251,17 @@ function VersionReview({ version, house, data, readonly, onChanged, onTodo, init
 
   function renderItem(item: ContractItem) {
     const todo = data.todos.find(row => row.houseId === house.id && row.source.kind === 'contract' && row.source.id === item.id);
-    return <ReviewItem key={item.id} item={item} version={version} readonly={readonly} todo={todo} onChanged={onChanged}
-      onTodo={onTodo} onRead={read} onEdit={() => setPanel({ type: 'edit', item, promise: promises.find(p => p.id === item.promiseId) })}
+    const origin = records.find(row => row.finding.id === item.promiseId);
+    const visitOrigin = origin && { visitLabel: origin.visitLabel, checkTitle: item.sourceCheckTitle ?? origin.checkTitle,
+      createdAt: item.sourceCreatedAt ?? origin.finding.createdAt };
+    return <ReviewItem key={item.id} item={item} version={version} readonly={readonly} todo={todo} visitOrigin={visitOrigin} onChanged={onChanged}
+      onTodo={onTodo} onRead={read} onEdit={() => setPanel({ type: 'edit', item })}
       onReply={() => setPanel({ type: 'reply', item })} onVerify={reopen => setPanel({ type: 'verify', item, reopen })}/>;
   }
   const openItem = panel && panel.type !== 'read' && panel.item
     ? items.find(item => item.id === panel.item?.id) || panel.item : undefined;
-  const openPromise = panel?.type === 'edit' && panel.promise ? promises.find(p => p.id === panel.promise?.id) : undefined;
+  const openPromise = panel?.type === 'edit' && panel.promise ? records.find(row =>
+    row.finding.id === panel.promise?.id && row.finding.kind === panel.promise.kind)?.finding : undefined;
   return <>
     <RangeNote version={version}/>
     <AnalysisPanel house={house} version={version} promises={promises} readonly={readonly}
@@ -260,7 +275,14 @@ function VersionReview({ version, house, data, readonly, onChanged, onTodo, init
           <div><small>{p.speaker || '对方承诺'} · {dateFormat.format(p.createdAt)}</small><p>{p.body}</p></div>
           <button type="button" className="text-button" onClick={() => setPanel({ type: 'edit', promise: p })}>关联原句<Icon name="arrow"/></button>
         </div>)}
-        {!items.some(item => item.promiseId) && (readonly || !promises.length) &&
+        {!readonly && hasObservations && <details className="visit-record-picker"><summary>从本房到访记录选取</summary>
+          {available.map(({ finding, visitLabel, checkTitle }) => <button type="button" key={finding.id}
+            onClick={() => setPanel({ type: 'edit', promise: finding })}>
+            <small>{[visitLabel, checkTitle, finding.kind, dateFormat.format(finding.createdAt)].filter(Boolean).join(' · ')}</small>
+            <span>{finding.body}</span>
+          </button>)}
+        </details>}
+        {!items.some(item => item.promiseId) && (readonly || (!promises.length && !hasObservations)) &&
           <p className="contract-empty">{readonly ? '此版本没有保存承诺对照。' : '这套房还没有现场承诺。可以直接从合同条款新建待问。'}</p>}
       </section>
       <section className="contract-group" aria-label="常见待确认事项">

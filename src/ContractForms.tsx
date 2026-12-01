@@ -164,8 +164,8 @@ export function ItemForm({ version, houseName, readonly, item, promise, unavaila
   const [id] = useState(() => item?.id || newId());
   const [revision, setRevision] = useState(item?.revision || 0);
   const source = item?.promiseId ? {
-    id: item.promiseId, revision: item.promiseRevision, text: item.promiseText, speaker: item.promiseSpeaker,
-  } : promise ? { id: promise.id, revision: promise.revision, text: promise.body, speaker: promise.speaker } : undefined;
+    id: item.promiseId, revision: item.promiseRevision, text: item.promiseText, speaker: item.promiseSpeaker, kind: item.sourceKind,
+  } : promise ? { id: promise.id, revision: promise.revision, text: promise.body, speaker: promise.speaker, kind: promise.kind } : undefined;
   const [promiseSnapshot, setPromiseSnapshot] = useState(source);
   const [category, setCategory] = useState<Category>(item?.category || '租金押金');
   const [comparison, setComparison] = useState<Comparison | ''>(item?.comparison || '');
@@ -183,13 +183,14 @@ export function ItemForm({ version, houseName, readonly, item, promise, unavaila
   function submit(event: FormEvent) {
     event.preventDefault();
     setInvalid('');
-    if (isPromise && !comparison) { setInvalid('请先选择现场承诺和合同原文的对照结论。'); return; }
+    if (isPromise && !comparison) { setInvalid('请先选择现场记录和合同原文的对照结论。'); return; }
     if (needsQuote && !quote) { setInvalid('请选择合同原句，同一句出现多次时还需选定位置。'); return; }
     if (!question.trim()) { setInvalid('请先填写想问对方的问题。'); return; }
     if (changed && !committed) { setInvalid('请先核对另一页面保存的内容。'); return; }
     void run(() => saveContractItem(version.houseId, version.id, id, {
       question: question.trim(), attention, quote: needsQuote ? quote : undefined,
-      ...(promiseSnapshot ? { promiseId: promiseSnapshot.id, promiseRevision: promiseSnapshot.revision, comparison: comparison || undefined } : { category }),
+      ...(promiseSnapshot ? { promiseId: promiseSnapshot.id, promiseRevision: promiseSnapshot.revision,
+        sourceKind: promiseSnapshot.kind, comparison: comparison || undefined } : { category }),
     }, revision), () => onSaved(id));
   }
 
@@ -197,7 +198,7 @@ export function ItemForm({ version, houseName, readonly, item, promise, unavaila
     <form className="form-stack" onSubmit={submit}>
       <fieldset className="contract-fields" disabled={locked}>
         {isPromise ? <>
-          <blockquote className="contract-promise"><small>现场承诺{promiseSnapshot?.speaker && ' · ' + promiseSnapshot.speaker}</small>{promiseSnapshot?.text}</blockquote>
+          <blockquote className="contract-promise"><small>{promiseSnapshot?.kind ?? '对方承诺'}{promiseSnapshot?.speaker && ' · ' + promiseSnapshot.speaker}</small>{promiseSnapshot?.text}</blockquote>
           <label className="field">对照结论
             <select data-initial-focus value={comparison} onChange={event => setComparison(event.target.value as Comparison)}>
               <option value="">选择对照结论</option>{comparisons.map(value => <option key={value}>{value}</option>)}
@@ -226,7 +227,7 @@ export function ItemForm({ version, houseName, readonly, item, promise, unavaila
         {!isPromise && !question && <button type="button" className="text-button contract-example" onClick={() => setQuestion(prompts[category])}>使用这句问法</button>}
       </fieldset>
       {(readonly || item?.verified) && <p className="contract-note">{readonly ? '已有更新的合同版本，这一版现为只读。' : '此项已核实，重新打开后可修正。'}</p>}
-      {unavailable && <p className="contract-note">这条现场记录已更改类型，请关闭后选择现有承诺。</p>}
+      {unavailable && <p className="contract-note">这条现场记录已有变动，请关闭后重新选取。</p>}
       {changed && !locked && <div className="conflict-message">
         <p>最新记录</p><blockquote>{item?.question} {item?.quote?.text} {source?.text}</blockquote>
         <button type="button" className="secondary-button" onClick={() => {
@@ -316,7 +317,7 @@ export function ContractReplyForm({ version, houseName, readonly, item, onChange
       {readonly && <p className="contract-note">本版合同已成为历史版本，只可查阅。</p>}
       {changed && !committed && <div className="conflict-message" role="alert"><p>问题或关联原句已有修改，请核对这条答复针对的内容。</p>
         <blockquote>{item.question}{item.quote && <p>合同原句　{item.quote.text}</p>}
-          {item.promiseText && <p>现场承诺　{item.promiseText}</p>}
+          {item.promiseText && <p>{item.sourceKind ?? '对方承诺'}　{item.promiseText}</p>}
           {!item.quote && <p>未选原句 · {scopeLabel(version)}</p>}
         </blockquote>
         {!readonly && <button type="button" className="secondary-button" onClick={() => { setSubject(item); clearError(); }}>这条答复针对更新后的问题</button>}

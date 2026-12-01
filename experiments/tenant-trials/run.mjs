@@ -27,8 +27,10 @@ async function record(page, { entry, name, topic, body, observation = false }, m
   if ((await topicRow(page, topic).getAttribute('aria-current')) !== 'true') {
     await act('选择' + topic, topicRow(page, topic).click());
   }
-  await act('添加记录', button(page, '添加记录').click());
+  await act('记一条', button(page, '记一条').click());
   const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(name + ' · ' + topic);
+  await expect(dialog.getByLabel('记录内容')).toBeFocused();
   await expect(button(dialog, '现场观察')).toHaveAttribute('aria-pressed', 'true');
   if (!observation) await act('对方承诺', button(dialog, '对方承诺').click());
   await act('输入记录内容', dialog.getByLabel('记录内容').fill(body));
@@ -53,9 +55,10 @@ async function trial(browser, s) {
     const first = await record(page, {
       entry: s.shortcut ? s.topic : '开始看房', name: s.house, topic: s.topic, body: s.note, observation: s.observation,
     }, async () => {
-      const add = await button(page, '添加记录').boundingBox();
+      const add = await button(page, '记一条').boundingBox({ timeout: 3500 });
       const bottom = await page.getByRole('navigation', { name: '移动端导航' }).boundingBox();
       addVisible = add.y >= 0 && add.y + add.height <= bottom.y;
+      expect(addVisible).toBe(true);
       if (s.id === 'repair') await capture(page, '02-first-visit');
     });
     if (s.decision) {
@@ -113,24 +116,21 @@ async function trial(browser, s) {
     await expect(promises).toBeVisible();
     await expect(promises).not.toContainText(s.otherNote);
     if (s.observation) {
-      await expect(promises).toContainText('这套房还没有现场承诺');
-      await expect(button(promises, '关联原句')).toHaveCount(0);
-      await promises.scrollIntoViewIfNeeded();
-      await capture(page, '04-observation-gap');
-      await button(page, '新建待问').click();
+      await promises.getByText('从本房到访记录选取', { exact: true }).click();
+      await expect(promises).not.toContainText(s.otherNote);
+      await promises.getByRole('button', { name: new RegExp(s.note) }).click();
     } else {
       await expect(promises).toContainText(s.note);
       await button(promises, '关联原句').click();
     }
     const dialog = page.getByRole('dialog');
-    if (s.observation) await dialog.getByLabel('事项类别').selectOption({ label: '维修责任' });
-    else await dialog.getByLabel('对照结论').selectOption({ label: s.comparison });
+    await dialog.getByLabel('对照结论').selectOption({ label: s.comparison });
     if (!s.offline) await dialog.getByLabel('引用原句').fill(s.excerpt);
     await dialog.getByLabel('具体问法').fill(s.question);
     await button(dialog, '保存待问').click();
     const item = page.getByRole('article', { name: s.question, exact: true });
     await expect(item).toContainText('待处理');
-    if (!s.observation) await expect(item).toContainText(s.note);
+    await expect(item).toContainText(s.note);
     if (s.offline) {
       await expect(item).toContainText('在此范围内未找到对应原句');
       await expect(button(item, '定位原句')).toHaveCount(0);
@@ -147,8 +147,19 @@ async function trial(browser, s) {
     await expect(todo).toHaveCount(1);
     await button(todo, '查看合同出处').click();
     await expect(item).toBeFocused();
+    if (s.observation) {
+      await page.reload();
+      await item.getByText('查看到访出处', { exact: true }).click();
+      const origin = item.locator('details').filter({ hasText: '查看到访出处' });
+      await expect(origin).toContainText('首次到访');
+      await expect(origin).toContainText(s.topic);
+      await expect(origin).toContainText('现场观察');
+      await expect(origin.locator('time')).toHaveAttribute('datetime', '2026-11-30T06:00:00.000Z');
+      await origin.scrollIntoViewIfNeeded();
+      await capture(page, '04-observation-linked');
+    }
     return { id: s.id, firstActions: first, addFullyVisibleAfterCreate: addVisible, foundOwnNote: true,
-      linkedToFinding: !s.observation, quoteLocated: !s.offline, todoReturnedToSource: true };
+      linkedToFinding: true, quoteLocated: !s.offline, todoReturnedToSource: true };
   } finally {
     await context.close();
   }

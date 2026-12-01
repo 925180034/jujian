@@ -15,7 +15,7 @@ export const scenarios = [
   {
     id: 'observation', house: '新桥巷 201', other: '南苑 502', topic: '用水与渗漏',
     note: '房东答应交钥匙前换掉漏水的龙头。', otherNote: '厨房龙头由租客自己更换。',
-    decision: '安排复看', observation: true, excerpt: '出租人按房屋现状交付。',
+    decision: '安排复看', observation: true, comparison: '表述有差异', excerpt: '出租人按房屋现状交付。',
     question: '能在交接清单上写明交钥匙前换好龙头吗？',
   },
   {

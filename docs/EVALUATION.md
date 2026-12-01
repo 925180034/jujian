@@ -4,7 +4,7 @@
 
 **发布判断**　看房、复看、手动合同核对及单房删除进入小范围试用。自动分析入口仅供本机试用，每次发送前展示脱敏内容及服务商政策，租客确认后才向 OpenAI 发送。扩大到手机用户前，需验证手机系统文件导入、隔日找回，以及首次使用的租客能否独立完成任务。本次评估使用虚构房屋、合成合同和独立浏览器档案。
 
-本轮在生产构建上通过 24 项 Chrome 端到端测试，另有 61 项单元与集成测试通过。复核可运行 `npm test` 和 `npm run test:e2e -- --workers=1`。本轮没有招募真实租客或公开部署。
+最新生产构建通过 24 项 Chrome 端到端测试，另有 62 项单元与集成测试通过。复核可运行 `npm test` 和 `npm run test:e2e -- --workers=1`。目前没有招募真实租客或公开部署。
 
 ## 按租客任务验收
 
@@ -55,9 +55,17 @@
 
 **让首次记录在建档后就能被发现。** 五组刚建档时，「添加记录」均未完整出现在底部导航上方；此时「结束本次看房」已是靠前的深色按钮。建议在当前检查项提供首屏可见的「记一条」，用真人试用观察是否减少找入口的停顿。离线节选对缺失条款的提示已经能说明查过哪部分，可在下一轮保留这个表达。[首次建档截图](../experiments/tenant-trials/evidence/02-first-visit.png) · [离线核对截图](../experiments/tenant-trials/evidence/05-excerpt-scope.png)
 
-**本机复跑。** 在仓库根目录运行 `npm run build`，用 `npm run preview -- --host 127.0.0.1 --port 4175 --strictPort` 启动生产预览，在另一终端运行 `node experiments/tenant-trials/run.mjs`。与现有浏览器测试共用 Playwright Chromium，使用已安装的 Chrome 时可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`。脚本将逐组动作、断言结果及截图写入 `test-results/tenant-trials/`。[五组任务材料](../experiments/tenant-trials/scenarios.mjs) · [试用脚本](../experiments/tenant-trials/run.mjs)
+## 两处改进后的复测
+
+用相同的五组房源、合同和 Pixel 7 触屏参数重新试用。五组建档后，「记一条」都完整出现在底部导航上方，旁边标明当前检查项。点开后正文输入框获得焦点，弹层显示房名和检查项。五组首次保存依次为 8、7、6、7、8 次点击或填写，与原路径次数相同。[改前首屏](../experiments/tenant-trials/evidence/02-first-visit.png) · [改后首屏](../experiments/tenant-trials/evidence/02-first-visit-refined.png)
+
+五条待问现在都能保留各自的现场来源（改前为四条）。新桥巷 201 的龙头记录保持「现场观察」，在合同页选取后可与交付条款对照，从复看待办返回、刷新，再展开「查看到访出处」，仍显示首次到访、用水与渗漏以及 11 月 30 日 14:00 的原始记录时间。另一套房的记录未出现在选择列表中。四条有对应原句的场景均能打开高亮引文；离线物业费场景显示实际检查范围。[改前合同页](../experiments/tenant-trials/evidence/04-observation-gap.png) · [改后合同页](../experiments/tenant-trials/evidence/04-observation-linked.png)
+
+**本机复跑。** 在仓库根目录运行 `npm run build`，用 `npm run preview -- --host 127.0.0.1 --port 4175 --strictPort` 启动生产预览，在另一终端运行 `node experiments/tenant-trials/run.mjs`。与现有浏览器测试共用 Playwright Chromium，使用已安装的 Chrome 时可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`。脚本将逐组动作、断言结果及截图写入 `test-results/tenant-trials/`。[五组任务材料](../experiments/tenant-trials/scenarios.mjs) · [当前试用脚本](../experiments/tenant-trials/run.mjs) · [改前脚本](https://github.com/925180034/jujian/blob/c7395926fe4f291c4dac8ec7c8c755b7f14389c8/experiments/tenant-trials/run.mjs)
 
 ## 下一轮真人试用怎样记结果
+
+主持人可以直接使用[试用手册与五人空白记录表](trials/README.md)，两天各有一张独立的任务卡。目前真人参与数为 0。
 
 找 5 位近期看过房的租客，用虚构材料分两次进行。首次从空首页开始，只给任务「刚到房门口，记住房东答应过的一件事」。从打开页面开始计时，记录首次保存时刻、停顿位置、是否需要提示。第二天提供两套房的一段合同，请参与者找回昨天的承诺、指出对应原句并说出下一个要问的问题。分别记录完成数和用时，使用匿名编号，不收集参与者的合同或照片。
 

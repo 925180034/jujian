@@ -1,3 +1,5 @@
+import type { NoteKind } from './model.ts';
+
 export const contractCategories = ['租金押金', '额外费用', '维修责任', '提前退租'] as const;
 export const comparisons = ['文字相符', '表述有差异', '当前材料未找到'] as const;
 export const attentionLevels = ['需要确认', '重点关注', '信息提示'] as const;
@@ -49,6 +51,7 @@ export interface ContractItemDraft {
   category?: Category;
   promiseId?: string;
   promiseRevision?: number;
+  sourceKind?: NoteKind;
   comparison?: Comparison;
   quote?: Quote;
 }
@@ -59,6 +62,7 @@ export interface ContractEvidenceContext {
   category?: Category;
   comparison?: Comparison;
   promiseText?: string;
+  sourceKind?: NoteKind;
   quote?: Quote;
 }
 
@@ -87,6 +91,9 @@ export interface ContractItem extends ContractItemDraft {
   contentRevision: number;
   promiseText?: string;
   promiseSpeaker?: string;
+  sourceVisitId?: string;
+  sourceCreatedAt?: number;
+  sourceCheckTitle?: string;
   analysis?: {
     requestId: string;
     candidateKey: string;

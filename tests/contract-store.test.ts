@@ -99,6 +99,34 @@ test('合同原句逐字使用段内 UTF-16 区间，拒绝虚构、错版、跨
   assert.deepEqual((await store.loadView('b')).contractItems, []);
 });
 
+test('手动引用已结束到访的观察，保留原分类、时间及出处，同房同版去重', async () => {
+  await firstVersion();
+  const note = { id: 'tap', houseId: 'a', visitId: 'visit-a', checkId: 'visit-a/0',
+    kind: '现场观察' as const, body: '交钥匙前换龙头', speaker: '' };
+  await store.saveFinding(note, 0);
+  const [original] = (await store.loadView('a')).findings;
+  await store.finishVisit('a', 'visit-a', '安排复看', []);
+  const ask: ContractItemDraft = { promiseId: note.id, promiseRevision: 1, sourceKind: '现场观察',
+    attention: '需要确认', question: '什么时候换龙头？', comparison: '表述有差异', quote };
+  await assert.rejects(store.saveContractItem('a', 'v1', 'q', { ...ask, promiseRevision: 2 }, 0));
+  await assert.rejects(store.saveContractItem('a', 'v1', 'q', { ...ask, sourceKind: undefined }, 0));
+  await store.createHouse('b', 'vb', '桃园');
+  await store.createContract('b', 'b1', paste);
+  await assert.rejects(store.saveContractItem('b', 'b1', 'q', { ...ask, quote: { ...quote, versionId: 'b1' } }, 0));
+  await store.saveContractItem('a', 'v1', 'q', ask, 0);
+  await store.saveContractItem('a', 'v1', 'q', ask, 0);
+  await assert.rejects(store.saveContractItem('a', 'v1', 'q2', ask, 0), { name: 'ConflictError' });
+  await store.saveContractItem('a', 'v1', 'q', { ...ask, question: '交付日能试水吗？' }, 1);
+  const view = await store.loadView('a');
+  const [saved] = view.contractItems;
+  assert.deepEqual(view.findings, [original]);
+  assert.equal(saved.sourceKind, original.kind);
+  assert.equal(saved.sourceCreatedAt, original.createdAt);
+  assert.equal(saved.sourceVisitId, original.visitId);
+  assert.equal(saved.promiseText, original.body);
+  assert.equal(saved.verified, false);
+});
+
 test('承诺保存当时原话与说话人，纠正关联保护修订并阻止同版同承诺双建', async () => {
   await firstVersion();
   const finding = { id: 'promise', houseId: 'a', visitId: 'visit-a', checkId: 'visit-a/2',
