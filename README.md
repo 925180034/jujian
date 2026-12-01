@@ -1,6 +1,21 @@
 # 居间
 
-「居间」为租客整理看房、签约和空间布置中的决策与记录。本仓库保存第一版设计系统 **Modern Living Archive · 现代居住档案 V0.1.0**、可运行的交互样板和视觉探索历史。
+「居间」为租客整理看房、签约和空间布置中的决策与记录。当前响应式 Web 应用支持建档、现场检查和记录承诺，使用 **Modern Living Archive · 现代居住档案 V0.1.0** 设计系统。
+
+## 运行看房应用
+
+使用 Node.js 22.18 或以上版本，在仓库根目录执行：
+
+```sh
+npm ci
+npm run dev
+```
+
+打开终端显示的本地地址，点「开始看房」，用自定义房源名建立第一份档案。观察、承诺和照片保存在当前浏览器的 IndexedDB。下次用同一浏览器和地址打开可继续填写，清理该站点数据会移除记录。
+
+使用 `npm run build` 和 `npm run preview` 可操作生产构建。生产版首次在线打开并完成应用文件缓存后，可以在同一地址离线重开。部署或手机调试时使用 HTTPS，本机可使用 localhost。
+
+运行 `npm test` 验证本机存储规则。浏览器端流程使用 `npx playwright install chromium` 安装测试浏览器后运行 `npm run test:e2e`，或设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指向已安装的 Chrome 可执行文件。
 
 ## 项目文档
 
