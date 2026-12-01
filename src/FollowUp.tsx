@@ -1,3 +1,4 @@
+import { isHouseDeleted } from './house-cleanup';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Dialog, Icon, LocalPhoto, newId } from './Editor';
 import { addFollowUp, appendReply, finishVisit, setTodoDone } from './store';
@@ -219,7 +220,7 @@ function ReplyForm({ house, todo, readonly, onChanged, onClose }: {
     setDraft(next);
     setInvalid(false);
     try {
-      if (next.body) sessionStorage.setItem(key, JSON.stringify(next));
+      if (next.body && !isHouseDeleted(house.id)) sessionStorage.setItem(key, JSON.stringify(next));
       else sessionStorage.removeItem(key);
       setDraftWarning(false);
     } catch { setDraftWarning(true); }

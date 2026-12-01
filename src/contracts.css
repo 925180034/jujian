@@ -3,6 +3,8 @@
 }
 .contract-toolbar { justify-content:space-between; align-items:flex-end; margin-block:var(--space-5) var(--space-4); }
 .contract-version { max-width:100%; }
+.contract-file { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
+.contract-file .muted { overflow-wrap:anywhere; }
 .contract-range { display:flex; align-items:flex-start; gap:var(--space-3); background:var(--info-bg); color:var(--info); padding:var(--space-4); border-radius:var(--radius-control); }
 .contract-range > .icon { margin-top:2px; }
 .contract-range strong { display:block; margin-bottom:var(--space-1); }

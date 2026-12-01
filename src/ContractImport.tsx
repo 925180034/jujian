@@ -22,6 +22,7 @@ function ImportForm({ houseId, onImported, onCancel }: ImportProps) {
   const [pdf, setPdf] = useState<ContractInput>();
   const [previewIndex, setPreviewIndex] = useState(0);
   const [filename, setFilename] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState('');
   const [readError, setReadError] = useState('');
   const [partialAccepted, setPartialAccepted] = useState(false);
@@ -126,13 +127,19 @@ function ImportForm({ houseId, onImported, onCancel }: ImportProps) {
         </select></label>
         {!!paste.segments.length && <p className="muted">已粘贴 {paste.segments.length} 段条款</p>}
       </> : <>
-        <label className="field">选择 PDF 文件<input type="file" accept=".pdf,application/pdf" disabled={locked}
-          onChange={event => {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (file) void readFile(file);
-          }}/></label>
-        {filename && <p className="muted">{filename}</p>}
+        <div className="contract-file">
+          <input ref={fileInput} type="file" hidden aria-label="选择 PDF 文件" accept=".pdf,application/pdf" disabled={locked}
+            onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (file) void readFile(file);
+            }}/>
+          <button type="button" className="secondary-button" disabled={locked}
+            aria-describedby={filename ? versionId + '-filename' : undefined} onClick={() => fileInput.current?.click()}>
+            {filename ? '重新选择 PDF 文件' : '选择 PDF 文件'}
+          </button>
+          {filename && <span id={versionId + '-filename'} className="muted">{filename}</span>}
+        </div>
         {progress && <div className="inline-actions"><p role="status">{progress}</p>
           <button type="button" className="text-button" onClick={clearPdf}>取消读取</button></div>}
         {readError && <p className="error-message" role="alert">{readError}</p>}

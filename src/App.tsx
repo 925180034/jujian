@@ -5,23 +5,23 @@ import threshold from '../design-systems/jujian/assets/brand/threshold.svg';
 import { Dialog, Icon, LocalPhoto, newId, RecordEditor, hasRecordDraft } from './Editor';
 import { DepartureReview, FollowUpList } from './FollowUp';
 import { Contracts } from './Contracts';
+import { DeleteHouseDialog } from './DeleteHouseDialog';
+import { editorKey, finishHouseCleanup, pendingKey, positionKey, reconcileHouseCleanup, subscribeHouseCleanup } from './house-cleanup';
 import { historicalTodo } from './contract-model';
 import { checklist, type Check, type CheckState, type Finding, type House, type HouseStage, type ViewState } from './model';
-import { addCheck, createHouse, loadView, restoreHouse, selectHouse, setStatus, startRevisit } from './store';
+import { addCheck, createHouse, listDeletedHouseIds, loadView, restoreHouse, selectHouse, setStatus, startRevisit } from './store';
 
 type Page = 'home' | 'archive' | 'profile' | 'visit' | 'review' | 'todos' | 'contracts';
 type Position = { page: Page; houseId?: string; visitId?: string; checkId?: string; versionId?: string; itemId?: string; todoId?: string };
 type Modal =
   | { type: 'house'; id: string; visitId: string; firstTitle?: string; name?: string; nextPage?: 'contracts' }
   | { type: 'check'; house: House; id: string; name?: string }
+  | { type: 'delete'; house: House }
   | { type: 'record'; check: Check; houseName: string; finding?: Finding };
 type Problem = { message: string; retry?: () => void };
 type OpenEditor = { houseId: string; checkId: string; findingId?: string };
 
-const positionKey = 'jujian.visit.tab.position.v1';
-const editorKey = 'jujian.visit.tab.editor.v1';
-const pendingKey = 'jujian.visit.tab.pending-name.v1';
-type NameModal = Exclude<Modal, { type: 'record' }>;
+type NameModal = Extract<Modal, { type: 'house' | 'check' }>;
 const fieldIcons = ['water', 'light', 'appliance', 'wallet'];
 const options: CheckState[] = ['未查', '已检查', '待复看'];
 const navItems = [
@@ -49,6 +49,21 @@ function dateLabel(timestamp: number, time = false) {
 
 function closedVisit(data: ViewState) {
   return data.visits.some(entry => entry.visit.id === data.house?.visitId && entry.visit.endedAt !== undefined);
+}
+
+function modalHouseId(modal: Modal) {
+  if (modal.type === 'house') return modal.id;
+  if (modal.type === 'record') return modal.check.houseId;
+  return modal.house.id;
+}
+
+function withoutDeletedHouses(view: ViewState, removed: Set<string>): ViewState {
+  if (!view.houses.some(house => removed.has(house.id))) return view;
+  const houses = view.houses.filter(house => !removed.has(house.id));
+  if (view.house && removed.has(view.house.id)) {
+    return { houses, checks: [], findings: [], visits: [], todos: [], contracts: [], contractItems: [], analyses: [] };
+  }
+  return { ...view, houses };
 }
 
 function Navigation({ mobile, page, onPage }: { mobile?: boolean; page: Page; onPage: (page: Page) => void }) {
@@ -127,10 +142,12 @@ function Home({ data, onStart, onVisit, onArchive, onContracts }: {
   </>;
 }
 
-function Archive({ data, onVisit, onStart, onContracts }: { data: ViewState; onVisit: (id: string) => void; onStart: () => void; onContracts: (id: string) => void }) {
+function Archive({ data, onVisit, onStart, onContracts, onDelete }: {
+  data: ViewState; onVisit: (id: string) => void; onStart: () => void; onContracts: (id: string) => void; onDelete: (house: House) => void;
+}) {
   const stages: HouseStage[] = ['看房中', '待复看', '谈判签约', '已放弃'];
   return <>
-    <div className="page-heading"><div><p className="eyebrow">本机档案</p><h1>房屋档案</h1></div>
+    <div className="page-heading"><div><p className="eyebrow">本机档案</p><h1 id="archive-title" tabIndex={-1}>房屋档案</h1></div>
       <button className="primary-button" onClick={onStart}><Icon name="add"/>新建房屋</button></div>
     {data.houses.length > 0 ? stages.map(stage => {
       const houses = data.houses.filter(house => (house.stage ?? '看房中') === stage);
@@ -138,7 +155,8 @@ function Archive({ data, onVisit, onStart, onContracts }: { data: ViewState; onV
       const rows = <div className="archive-list">{houses.map(house => <div className="archive-entry" role="group" aria-label={house.name} key={house.id}><button className="archive-row" onClick={() => onVisit(house.id)}>
         <span className="row-icon"><Icon name="home"/></span><span className="row-copy"><strong>{house.name}</strong>
           <small>{dateLabel(house.createdAt)}建档{house.id === data.house?.id && ' · 当前房屋'}</small></span><Icon name="next" className="row-arrow"/>
-      </button><button className="text-button" onClick={() => onContracts(house.id)}>核对合同</button></div>)}</div>;
+      </button><div className="archive-actions"><button className="text-button" onClick={() => onContracts(house.id)}>核对合同</button>
+        <button className="text-button delete-link" onClick={() => onDelete(house)}>删除此房</button></div></div>)}</div>;
       return stage === '已放弃'
         ? <details className="archive-group" key={stage}><summary>已放弃（{houses.length}）</summary>{rows}</details>
         : <section aria-label={stage + '的房屋'} className="archive-group" key={stage}>
@@ -255,10 +273,12 @@ export default function App() {
   const [modal, setModal] = useState<Modal>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
+  const [cleanupFailed, setCleanupFailed] = useState(false);
   const [notice, setNotice] = useState('');
   const working = useRef(false);
   const seq = useRef(0);
   const initialized = useRef(false);
+  const deletedIds = useRef(new Set<string>());
 
   function locate(next: Position) {
     position.current = next;
@@ -266,6 +286,8 @@ export default function App() {
     rememberTab(positionKey, next);
   }
   function display(view: ViewState, nextPage: Page, preferred?: string) {
+    if (view.house && deletedIds.current.has(view.house.id)) nextPage = 'archive';
+    view = withoutDeletedHouses(view, deletedIds.current);
     const chosen = view.checks.find(check => check.id === preferred)?.id || view.checkId;
     let validPage = nextPage;
     if (['visit', 'review', 'todos', 'contracts'].includes(nextPage) && !view.house) validPage = 'archive';
@@ -275,12 +297,33 @@ export default function App() {
     const samePage = previous?.page === validPage && previous.houseId === view.house?.id;
     locate({ ...(samePage ? previous : {}), page: validPage, houseId: view.house?.id, visitId: view.house?.visitId, checkId: chosen });
   }
-  async function refresh(restoreEditor = false) {
-    if (working.current) return;
+  function removeDeleted(ids: string[]) {
+    if (!ids.length) return;
+    const removed = deletedIds.current;
+    ids.forEach(id => removed.add(id));
+    setData(view => view && withoutDeletedHouses(view, removed));
+    setModal(current => current && removed.has(modalHouseId(current)) ? undefined : current);
+    if (position.current?.houseId && removed.has(position.current.houseId)) {
+      locate({ page: 'archive' });
+      setNotice('这套房的档案已删除。');
+      setProblem(undefined);
+    }
+  }
+  async function refresh(restoreEditor = false, reconcile = false) {
+    if (working.current && !reconcile) return;
     const version = ++seq.current;
-    const saved = position.current;
     try {
-      const pending = !initialized.current ? readTab<NameModal>(pendingKey) : undefined;
+      if (reconcile) {
+        const ids = await listDeletedHouseIds();
+        if (seq.current !== version) return;
+        try { reconcileHouseCleanup(ids); setCleanupFailed(false); }
+        catch { setCleanupFailed(true); }
+        removeDeleted(ids);
+        if (working.current) return;
+      }
+      const saved = position.current;
+      const draft = !initialized.current ? readTab<NameModal>(pendingKey) : undefined;
+      const pending = draft && !deletedIds.current.has(modalHouseId(draft)) ? draft : undefined;
       const target = pending?.type === 'house' ? pending.id : pending?.house.id;
       let view = await loadView(target ?? saved?.houseId);
       if (seq.current !== version) return;
@@ -316,16 +359,31 @@ export default function App() {
       initialized.current = true;
       setProblem(undefined);
     } catch {
-      if (seq.current === version) setProblem({ message: '无法读取本机档案。请允许浏览器使用本机存储，再重试。', retry: () => void refresh(restoreEditor) });
+      if (seq.current === version) setProblem({ message: '无法读取本机档案。请允许浏览器使用本机存储，再重试。', retry: () => void refresh(restoreEditor, reconcile) });
     }
   }
+  function handleDeleted(id: string, cleanupError?: unknown) {
+    const currentRemoved = position.current?.houseId === id;
+    removeDeleted([id]);
+    if (cleanupError) setCleanupFailed(true);
+    if (currentRemoved || !initialized.current) void refresh();
+  }
+  function deleted(id: string) {
+    let cleanupError: unknown;
+    try { finishHouseCleanup(id); } catch (cause) { cleanupError = cause; }
+    handleDeleted(id, cleanupError);
+    setNotice(cleanupError ? '' : '已永久删除这套房的本机档案。');
+    requestAnimationFrame(() => document.getElementById('archive-title')?.focus());
+  }
   useEffect(() => {
-    void refresh(true);
-    const onVisible = () => { if (initialized.current && !document.hidden) void refresh(); };
+    const unsubscribe = subscribeHouseCleanup(handleDeleted);
+    void refresh(true, true);
+    const onVisible = () => { if (initialized.current && !document.hidden) void refresh(false, true); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
     return () => {
       ++seq.current;
+      unsubscribe();
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
     };
@@ -400,7 +458,7 @@ export default function App() {
     });
   }
   async function saveName(name: string) {
-    if (!modal || modal.type === 'record') return;
+    if (!modal || (modal.type !== 'check' && modal.type !== 'house')) return;
     ++seq.current;
     working.current = true;
     rememberTab(pendingKey, { ...modal, name });
@@ -492,12 +550,15 @@ export default function App() {
       <Navigation page={page} onPage={navigate}/>
     </div></header>
     <main className="container" id="content">
+      {cleanupFailed && <div className="error-message action-error" role="alert">房屋档案已删除，仍需清理浏览器中的草稿和上次位置。
+        <button className="text-button" onClick={() => void refresh(false, true)}>重试清理</button></div>}
       {problem && <div className="error-message action-error" role="alert">{problem.message}
         {problem.retry && <button className="text-button" onClick={problem.retry}>重试</button>}</div>}
       {!data && !problem && <p role="status">正在打开本机档案…</p>}
       {data && page === 'home' && <Home data={data} onStart={openCreate} onVisit={visit} onArchive={() => navigate('archive')}
         onContracts={() => openContracts(data.house?.id)}/>}
-      {data && page === 'archive' && <Archive data={data} onStart={() => openCreate()} onVisit={visit} onContracts={openContracts}/>}
+      {data && page === 'archive' && <Archive data={data} onStart={() => openCreate()} onVisit={visit} onContracts={openContracts}
+        onDelete={house => setModal({ type: 'delete', house })}/>}
       {data && page === 'profile' && <Profile data={data} onArchive={() => navigate('archive')}/>}
       {data && page === 'visit' && data.house && <Visit data={data} check={chosen} busy={busy}
         onReview={() => navigate('review')} onTodos={() => navigate('todos')} onContracts={() => navigate('contracts')}
@@ -526,7 +587,8 @@ export default function App() {
       visitClosed={!!data?.visits.some(entry => entry.visit.id === modal.check.visitId && entry.visit.endedAt !== undefined)}
       onRefresh={() => void refresh()}
       onClose={closeModal} onSaved={savedRecord}/>}
-    {modal && modal.type !== 'record' && <NameForm key={modal.id} house={modal.type === 'house'} initialName={modal.name}
+    {modal?.type === 'delete' && <DeleteHouseDialog key={modal.house.id} house={modal.house} onClose={closeModal} onDeleted={deleted}/>}
+    {(modal?.type === 'house' || modal?.type === 'check') && <NameForm key={modal.id} house={modal.type === 'house'} initialName={modal.name}
       context={modal.type === 'check' ? modal.house.name : undefined} onSubmit={saveName} onClose={closeModal}/>}
   </>;
 }

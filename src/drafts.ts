@@ -1,3 +1,4 @@
+import { draftHouseId, isHouseDeleted } from './house-cleanup.ts';
 import type { Check, Finding, NoteKind } from './model';
 
 export function newId(): string {
@@ -32,6 +33,8 @@ function decode(raw: string | null, scope: string): Snapshot | undefined {
 }
 
 export function readDrafts(scope: string, known: Finding[], finding?: Finding) {
+  const id = draftHouseId(scope);
+  if (id && isHouseDeleted(id)) return { own: undefined, others: [] as Snapshot[] };
   let mine: Snapshot | undefined;
   try { mine = decode(sessionStorage.getItem(scope), scope); } catch { /* Durable drafts can still be reopened. */ }
   const snapshots = new Map<string, Snapshot>();
@@ -56,6 +59,8 @@ export function readDrafts(scope: string, known: Finding[], finding?: Finding) {
 // snapshot can never erase a newer write in another tab or a duplicated tab.
 export function writeDraft(scope: string, draft: Draft, parent?: Snapshot, previous?: Snapshot) {
   const next: Snapshot = { key: scope + newId(), parents: parent ? [...parent.parents, parent.key] : [], time: Date.now(), draft };
+  const id = draftHouseId(scope);
+  if (id && isHouseDeleted(id)) return { next, durable: false, inTab: false };
   let durable = false;
   let inTab = false;
   try {
@@ -67,6 +72,10 @@ export function writeDraft(scope: string, draft: Draft, parent?: Snapshot, previ
     sessionStorage.setItem(scope, JSON.stringify(next));
     inTab = true;
   } catch { /* A durable copy can be recovered explicitly from any tab. */ }
+  if (id && isHouseDeleted(id)) {
+    clearDraft(scope, next);
+    return { next, durable: false, inTab: false };
+  }
   return { next, durable, inTab };
 }
 

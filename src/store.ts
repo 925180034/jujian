@@ -22,6 +22,7 @@ interface StoredVisit extends Visit {
 }
 
 interface ViewingDatabase extends DBSchema {
+  deletedHouses: { key: string; value: string };
   analyses: { key: string; value: SavedAnalysis; indexes: { byHouse: string } };
   houses: { key: string; value: House };
   visits: { key: string; value: StoredVisit; indexes: { byHouse: string } };
@@ -33,13 +34,14 @@ interface ViewingDatabase extends DBSchema {
   contractItems: { key: string; value: ContractItem; indexes: { byVersion: [string, string]; byPromise: [string, string, string] } };
 }
 
-const stores = ['houses', 'visits', 'checks', 'findings', 'locations', 'todos', 'contracts', 'contractItems', 'analyses'] as const;
+const houseRecordStores = ['visits', 'checks', 'findings', 'todos', 'contracts', 'contractItems', 'analyses'] as const;
+const stores = ['houses', 'locations', 'deletedHouses', ...houseRecordStores] as const;
 type Mode = 'readonly' | 'readwrite';
 type Transaction<M extends Mode> = IDBPTransaction<ViewingDatabase, typeof stores, M>;
 type Write = Transaction<'readwrite'>;
 
 async function transact<M extends Mode, T>(mode: M, work: (tx: Transaction<M>) => Promise<T>): Promise<T> {
-  const db = await openDB<ViewingDatabase>('jujian-viewing', 4, {
+  const db = await openDB<ViewingDatabase>('jujian-viewing', 5, {
     upgrade(db, oldVersion, _newVersion, tx) {
       if (oldVersion < 1) {
         db.createObjectStore('houses', { keyPath: 'id' });
@@ -61,6 +63,7 @@ async function transact<M extends Mode, T>(mode: M, work: (tx: Transaction<M>) =
         items.createIndex('byVersion', ['houseId', 'versionId']);
         items.createIndex('byPromise', ['houseId', 'versionId', 'promiseId'], { unique: true });
       }
+      if (oldVersion < 5) db.createObjectStore('deletedHouses');
     },
   });
   try {
@@ -177,11 +180,92 @@ function contractRange(houseId: string) {
   return IDBKeyRange.bound([houseId, 1], [houseId, Infinity]);
 }
 
+export interface HouseDeletionSummary {
+  houseId: string;
+  snapshot: string;
+  visits: number;
+  checks: number;
+  findings: number;
+  photos: number;
+  contracts: number;
+  segments: number;
+  analyses: number;
+  contractItems: number;
+  todos: number;
+}
+
+async function readDeletionScope<M extends Mode>(tx: Transaction<M>, houseId: string) {
+  const house = await tx.objectStore('houses').get(houseId);
+  if (!house) throw scopeError();
+  // All second components in these compound indexes are strings or numbers, which sort before arrays.
+  // Scoping the index itself also finds children left without a parent visit or version.
+  const range = IDBKeyRange.bound([houseId], [houseId, []], false, true);
+  const [visits, checks, findings, contracts, contractItems, analyses, todos] = await Promise.all([
+    tx.objectStore('visits').index('byHouse').getAll(houseId),
+    tx.objectStore('checks').index('byVisit').getAll(range),
+    tx.objectStore('findings').index('byVisit').getAll(range),
+    tx.objectStore('contracts').index('byNumber').getAll(range),
+    tx.objectStore('contractItems').index('byVersion').getAll(range),
+    tx.objectStore('analyses').index('byHouse').getAll(houseId),
+    tx.objectStore('todos').index('byHouse').getAll(houseId),
+  ]);
+  const keys = {
+    visits: visits.map(v => v.id), checks: checks.map(c => c.id), findings: findings.map(f => f.id),
+    contracts: contracts.map(v => v.id), contractItems: contractItems.map(item => item.id),
+    analyses: analyses.map(a => a.versionId), todos: todos.map(t => t.id),
+  };
+  // Versions are immutable. Item replies can be appended without changing the question revision.
+  const snapshot = JSON.stringify([
+    house.visitId, house.stage, visits.map(v => [v.id, v.endedAt]), keys.contracts,
+    checks.map(c => [c.id, c.revision]), findings.map(f => [f.id, f.revision]),
+    contractItems.map(i => [i.id, i.revision, i.replies?.length ?? 0]), todos.map(t => [t.id, t.revision]),
+    analyses.map(a => [a.versionId, a.requestId, a.attemptId, a.status, a.updatedAt, a.accepted.length]),
+  ]);
+  const summary: HouseDeletionSummary = {
+    houseId, snapshot, visits: visits.length, checks: checks.length, findings: findings.length,
+    photos: findings.filter(f => f.photo).length, contracts: contracts.length,
+    segments: contracts.reduce((total, version) => total + version.segments.length, 0),
+    analyses: analyses.length, contractItems: contractItems.length, todos: todos.length,
+  };
+  return { summary, keys };
+}
+
+export function getHouseDeletionSummary(houseId: string): Promise<HouseDeletionSummary> {
+  return transact('readonly', async tx => (await readDeletionScope(tx, houseId)).summary);
+}
+
+export function listDeletedHouseIds(): Promise<string[]> {
+  return transact('readonly', tx => tx.objectStore('deletedHouses').getAllKeys());
+}
+
+export function deleteHouse(houseId: string, expectedSummary: HouseDeletionSummary): Promise<void> {
+  return transact('readwrite', async tx => {
+    const changed = () => changeError('SourceChangedError', '房屋资料已有变化，请重新查看删除范围。');
+    if (expectedSummary.houseId !== houseId) throw changed();
+    const deleted = tx.objectStore('deletedHouses');
+    if (await deleted.getKey(houseId) !== undefined) return;
+    const { summary, keys } = await readDeletionScope(tx, houseId);
+    if ((Object.keys(summary) as (keyof HouseDeletionSummary)[]).some(key => expectedSummary[key] !== summary[key])) {
+      throw changed();
+    }
+    for (const name of houseRecordStores) {
+      const store = tx.objectStore(name);
+      for (const key of keys[name]) await store.delete(key);
+    }
+    const locations = tx.objectStore('locations');
+    await locations.delete('house/' + houseId);
+    if ((await locations.get('last'))?.houseId === houseId) await locations.delete('last');
+    await tx.objectStore('houses').delete(houseId);
+    await deleted.add(houseId, houseId);
+  });
+}
+
 export async function createHouse(id: string, visitId: string, name: string): Promise<void> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('请填写房源简称。');
   if (!id || !visitId) throw scopeError();
   await transact('readwrite', async tx => {
+    if (await tx.objectStore('deletedHouses').getKey(id) !== undefined) throw scopeError();
     const houses = tx.objectStore('houses');
     const existing = await houses.get(id);
     if (existing) {
