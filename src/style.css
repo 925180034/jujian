@@ -159,3 +159,6 @@ fieldset.field { border: 0; margin: 0; padding: 0; min-width: 0 }
   .check-selector > .text-button { margin-top:var(--space-1) }
   .toast { bottom:calc(74px + env(safe-area-inset-bottom)) }
 }
+
+.demo-notice { padding: var(--space-2) var(--space-4); background: var(--surface-sage); color: var(--fg); font-size: var(--text-sm); text-align: center }
+.demo-notice a { margin-inline-start: var(--space-3); color: var(--accent); text-underline-offset: .18em }

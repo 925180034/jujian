@@ -1,5 +1,6 @@
 import type { AnalysisSources, AnalysisResult, SavedAnalysis } from './analysis-model.ts';
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb';
+import { databaseName } from './storage-context.ts';
 import { newId } from './drafts.ts';
 import { isRentalTask, phaseLabels, phaseOf, type RentalPhase } from './rental-journey.ts';
 import {
@@ -41,8 +42,8 @@ type Mode = 'readonly' | 'readwrite';
 type Transaction<M extends Mode> = IDBPTransaction<ViewingDatabase, typeof stores, M>;
 type Write = Transaction<'readwrite'>;
 
-async function transact<M extends Mode, T>(mode: M, work: (tx: Transaction<M>) => Promise<T>): Promise<T> {
-  const db = await openDB<ViewingDatabase>('jujian-viewing', 5, {
+export function openViewingDatabase() {
+  return openDB<ViewingDatabase>(databaseName, 5, {
     upgrade(db, oldVersion, _newVersion, tx) {
       if (oldVersion < 1) {
         db.createObjectStore('houses', { keyPath: 'id' });
@@ -67,6 +68,10 @@ async function transact<M extends Mode, T>(mode: M, work: (tx: Transaction<M>) =
       if (oldVersion < 5) db.createObjectStore('deletedHouses');
     },
   });
+}
+
+async function transact<M extends Mode, T>(mode: M, work: (tx: Transaction<M>) => Promise<T>): Promise<T> {
+  const db = await openViewingDatabase();
   try {
     const tx = db.transaction(stores, mode);
     try {

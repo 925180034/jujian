@@ -43,6 +43,7 @@ const prefix = 'jujian-shell:' + self.registration.scope + ':';
 const cacheName = prefix + ${JSON.stringify(version)};
 const assets = ${JSON.stringify(paths)}.map(path => new URL(path, self.registration.scope).href);
 const entry = new URL('index.html', self.registration.scope).href;
+const demo = new URL('demo.html', self.registration.scope).href;
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)));
 });
@@ -54,15 +55,23 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  const isEntry = request.mode === 'navigate' &&
-    (url.origin + url.pathname === self.registration.scope || url.origin + url.pathname === entry);
-  if (!isEntry && !assets.includes(url.href)) return;
+  let cacheKey = url.href;
+  if (request.mode === 'navigate') {
+    const path = url.origin + url.pathname;
+    if (path === self.registration.scope || path === entry) cacheKey = entry;
+    else if (path === demo) cacheKey = demo;
+  }
+  if (!assets.includes(cacheKey)) return;
   event.respondWith(caches.open(cacheName).then(cache =>
-    cache.match(isEntry ? entry : url.href, { ignoreVary: true }).then(hit => hit || fetch(request))));
+    cache.match(cacheKey, { ignoreVary: true }).then(hit => hit || fetch(request))));
 });`;
       this.emitFile({ type: 'asset', fileName: 'sw.js', source });
     },
   };
 }
 
-export default defineConfig({ base: './', plugins: [contractAnalysis(), pdfResourceLicenses(), offlineShell()] });
+export default defineConfig({
+  base: './',
+  build: { rollupOptions: { input: ['index.html', 'demo.html'] } },
+  plugins: [contractAnalysis(), pdfResourceLicenses(), offlineShell()],
+});

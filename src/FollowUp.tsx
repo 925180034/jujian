@@ -1,3 +1,4 @@
+import { storagePrefix } from './storage-context.ts';
 import { isHouseDeleted } from './house-cleanup';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Dialog, Icon, LocalPhoto, newId } from './Editor';
@@ -158,7 +159,7 @@ function DepartureForm({ data, house, onBack, onFinished, onConflict }: Departur
         </details>}
       </div>
       <section className="decision-panel">
-        <fieldset disabled={locked}><legend>接下来怎么打算？</legend>
+        <fieldset disabled={locked}><legend>这次看房后怎么打算？</legend>
           {decisions.map(item => <label className="decision-choice" key={item}>
             <input type="radio" name="departure-decision" required checked={decision === item} onChange={() => setDecision(item)}/>{item}
           </label>)}
@@ -206,7 +207,7 @@ function ReplyForm({ house, todo, readonly, onChanged, onClose }: {
   house: House; todo: FollowUp; onChanged: () => Promise<void>; onClose: () => void;
   readonly: boolean;
 }) {
-  const key = 'jujian.reply.draft.v1/' + encodeURIComponent(house.id) + '/' + encodeURIComponent(todo.id);
+  const key = storagePrefix + 'reply.draft.v1/' + encodeURIComponent(house.id) + '/' + encodeURIComponent(todo.id);
   const [draft, setDraft] = useState(() => readReplyDraft(key, todo));
   const [draftWarning, setDraftWarning] = useState(false);
   const [invalid, setInvalid] = useState(false);

@@ -1,14 +1,17 @@
+import { storagePrefix } from './storage-context.ts';
+
 // IndexedDB owns the deletion record. The content-free marker also stops synchronous
 // Web Storage writes from an older editor before that tab handles its storage event.
-const deletionPrefix = 'jujian.deleted.v1/';
-const channelName = 'jujian.house-deletion.v1';
+const deletionPrefix = storagePrefix + 'deleted.v1/';
+const channelName = storagePrefix + 'house-deletion.v1';
 const deletedHere = new Set<string>();
-export const positionKey = 'jujian.visit.tab.position.v1';
-export const editorKey = 'jujian.visit.tab.editor.v1';
-export const pendingKey = 'jujian.visit.tab.pending-name.v1';
+export const positionKey = storagePrefix + 'visit.tab.position.v1';
+export const editorKey = storagePrefix + 'visit.tab.editor.v1';
+export const pendingKey = storagePrefix + 'visit.tab.pending-name.v1';
 
 export function draftHouseId(key: string) {
-  const match = /^jujian\.(?:draft|reply\.draft)\.v1\/([^/]+)\//.exec(key);
+  if (!key.startsWith(storagePrefix)) return;
+  const match = /^(?:draft|reply\.draft)\.v1\/([^/]+)\//.exec(key.slice(storagePrefix.length));
   if (!match) return;
   try { return decodeURIComponent(match[1]); } catch { return; }
 }

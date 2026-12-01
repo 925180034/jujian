@@ -42,7 +42,7 @@ function PhaseChooser({ house, onChanged, onClose }: SheetProps) {
   const descriptionId = useId();
   const { busy, committed, error, run } = useContractWrite(onChanged);
   return <Dialog title="当前租房阶段" context={house.name} onClose={onClose} busy={busy}>
-    <p className="muted journey-guide">选择这套房目前的进度，查看接下来要做的事。</p>
+    <p className="muted journey-guide">选择这套房目前的阶段，首页会显示对应任务。每次看房的离场决定保存在到访记录里。</p>
     <div className="journey-choices">{phases.map(phase => <button key={phase} type="button"
       aria-label={phaseLabels[phase]} aria-describedby={descriptionId + phase} aria-pressed={phase === current}
       className="journey-choice" disabled={busy || committed} data-initial-focus={phase === current || undefined}

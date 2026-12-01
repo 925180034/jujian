@@ -5,6 +5,7 @@ import threshold from '../design-systems/jujian/assets/brand/threshold.svg';
 import { Dialog, Icon, LocalPhoto, newId, RecordEditor, hasRecordDraft } from './Editor';
 import { DepartureReview, FollowUpList } from './FollowUp';
 import { Contracts } from './Contracts';
+import { isDemo } from './storage-context';
 import { RentalJourney } from './RentalJourney';
 import { phaseLabels, phaseOf } from './rental-journey';
 import { DeleteHouseDialog } from './DeleteHouseDialog';
@@ -357,7 +358,7 @@ export default function App() {
         if (seq.current !== version) return;
         setModal(pending);
       }
-      let nextPage = saved?.page || (view.house ? 'visit' : 'home');
+      let nextPage = saved?.page || (isDemo ? 'archive' : view.house ? 'visit' : 'home');
       if (nextPage === 'review' && saved?.visitId && saved.visitId !== view.house?.visitId) nextPage = 'todos';
       display(view, nextPage, saved?.checkId);
       if (!pending && restoreEditor && nextPage === 'visit' && view.house && !closedVisit(view)) {

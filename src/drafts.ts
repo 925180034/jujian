@@ -1,3 +1,4 @@
+import { storagePrefix } from './storage-context.ts';
 import { draftHouseId, isHouseDeleted } from './house-cleanup.ts';
 import type { Check, Finding, NoteKind } from './model';
 
@@ -16,7 +17,7 @@ export type Snapshot = {
 };
 
 export function draftScope(check: Check, finding?: Finding): string {
-  return ['jujian.draft.v1', check.houseId, check.visitId, check.id, finding?.id || 'new'].map(encodeURIComponent).join('/') + '/';
+  return [storagePrefix + 'draft.v1', check.houseId, check.visitId, check.id, finding?.id || 'new'].map(encodeURIComponent).join('/') + '/';
 }
 
 function decode(raw: string | null, scope: string): Snapshot | undefined {
