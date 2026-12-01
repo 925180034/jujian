@@ -3,11 +3,12 @@ import type { FormEvent } from 'react';
 import brandMark from '../design-systems/jujian/assets/brand/logo.svg';
 import threshold from '../design-systems/jujian/assets/brand/threshold.svg';
 import { Dialog, Icon, LocalPhoto, newId, RecordEditor, hasRecordDraft } from './Editor';
-import { checklist, type Check, type CheckState, type Finding, type House, type ViewState } from './model';
-import { addCheck, createHouse, loadView, selectHouse, setStatus } from './store';
+import { DepartureReview, FollowUpList } from './FollowUp';
+import { checklist, type Check, type CheckState, type Finding, type House, type HouseStage, type ViewState } from './model';
+import { addCheck, createHouse, loadView, restoreHouse, selectHouse, setStatus, startRevisit } from './store';
 
-type Page = 'home' | 'archive' | 'profile' | 'visit';
-type Position = { page: Page; houseId?: string; checkId?: string };
+type Page = 'home' | 'archive' | 'profile' | 'visit' | 'review' | 'todos';
+type Position = { page: Page; houseId?: string; visitId?: string; checkId?: string };
 type Modal =
   | { type: 'house'; id: string; visitId: string; firstTitle?: string; name?: string }
   | { type: 'check'; house: House; id: string; name?: string }
@@ -44,10 +45,14 @@ function dateLabel(timestamp: number, time = false) {
   }).format(timestamp);
 }
 
+function closedVisit(data: ViewState) {
+  return data.visits.some(entry => entry.visit.id === data.house?.visitId && entry.visit.endedAt !== undefined);
+}
+
 function Navigation({ mobile, page, onPage }: { mobile?: boolean; page: Page; onPage: (page: Page) => void }) {
   return <nav className={mobile ? 'bottom-nav' : 'top-nav'} aria-label={mobile ? '移动端导航' : '主导航'}>
     {navItems.map(item => <button type="button" key={item.page} className="nav-link"
-      aria-current={page === item.page || (page === 'visit' && item.page === 'archive') ? 'page' : undefined}
+      aria-current={page === item.page || (['visit', 'review', 'todos'].includes(page) && item.page === 'archive') ? 'page' : undefined}
       onClick={() => onPage(item.page)}><Icon name={item.icon}/>{item.label}</button>)}
   </nav>;
 }
@@ -56,26 +61,46 @@ function Home({ data, onStart, onVisit, onArchive }: {
   data: ViewState; onStart: (title?: string) => void; onVisit: (id: string, checkId?: string) => void; onArchive: () => void;
 }) {
   const house = data.house;
+  const ended = closedVisit(data);
+  const pending = data.todos.filter(todo => !todo.done);
+  const dropped = house?.stage === '已放弃';
   const recent = data.findings.reduce<Finding | undefined>((last, record) => !last || record.updatedAt > last.updatedAt ? record : last, undefined);
+  let introduction = '把现场看到的、当面说好的，记进每一套房的档案。';
+  let action = '开始看房';
+  if (house) {
+    action = '继续看房';
+    introduction = '上次看到「' + house.name + '」，从上次停下的地方继续。';
+    if (ended) {
+      action = dropped ? '查看房屋记录' : '打开复看待办';
+      introduction = '「' + house.name + '」' + (dropped ? '已放弃，现场记录仍在档案中。'
+        : '处于' + house.stage + '阶段，还有 ' + pending.length + ' 项待办。');
+    }
+  }
   return <>
     <section className="home-hero" aria-labelledby="home-title">
       <div className="hero-copy">
         <h1 id="home-title">住进自己的生活<span className="title-stop">。</span></h1>
-        <p className="hero-lede">{house ? '上次看到「' + house.name + '」，从上次停下的地方继续。' : '把现场看到的、当面说好的，记进每一套房的档案。'}</p>
+        <p className="hero-lede">{introduction}</p>
         <button className="primary-button" onClick={() => house ? onVisit(house.id) : onStart()}>
-          {house ? '继续看房' : '开始看房'}<Icon name="arrow"/>
+          {action}<Icon name="arrow"/>
         </button>
       </div>
       <div className="hero-art" aria-hidden="true"><img src={threshold} alt=""/></div>
     </section>
     <div className="home-grid">
       <section className="prep-section" aria-labelledby="prep-title">
-        <div className="section-head"><h2 id="prep-title">看房时，先看这四项</h2></div>
-        <div className="prep-list">{checklist.map(([title, hint], index) => <button key={title} className="prep-row"
+        <div className="section-head"><h2 id="prep-title">{ended ? '这套房的复看待办' : '看房时，先看这四项'}</h2></div>
+        {ended && house ? <div className="prep-list">
+          {pending.slice(0, 3).map(todo => <div className="prep-row" key={todo.id}>
+            <span className="row-icon"><Icon name="list"/></span>
+            <span className="row-copy"><strong>{todo.label}</strong><small>{todo.context}</small></span>
+          </div>)}
+          {!pending.length && <p className="archive-empty">当前没有未完成的待办。</p>}
+        </div> : <div className="prep-list">{checklist.map(([title, hint], index) => <button key={title} className="prep-row"
           onClick={() => house ? onVisit(house.id, data.checks.find(check => check.title === title)?.id) : onStart(title)}>
           <span className="row-icon"><Icon name={fieldIcons[index]}/></span>
           <span className="row-copy"><strong>{title}</strong><small>{hint}</small></span><Icon name="next" className="row-arrow"/>
-        </button>)}</div>
+        </button>)}</div>}
       </section>
       <aside className="archive-panel">
         <span className="panel-icon"><Icon name="archive"/></span>
@@ -83,7 +108,8 @@ function Home({ data, onStart, onVisit, onArchive }: {
         <h2>{house ? house.name : '你的房屋档案'}</h2>
         {house ? <>
           <p>{data.checks.filter(check => check.status === '已检查').length} / {data.checks.length} 项已检查 · {data.findings.length} 条记录</p>
-          {recent && <button className="recent-finding" onClick={() => onVisit(house.id, recent.checkId)}>
+          {ended && <p>{data.visits.length} 次到访 · {data.todos.length} 项复看待办</p>}
+          {!ended && recent && <button className="recent-finding" onClick={() => onVisit(house.id, recent.checkId)}>
             <small>最近记录 · {recent.kind}</small><strong>{recent.body}</strong><Icon name="next"/></button>}
         </> : <p>每套房各有一份清单。建档后，可以在这里找回观察、承诺和现场照片。</p>}
         <button className="text-button" onClick={onArchive}>查看房屋档案<Icon name="arrow"/></button>
@@ -93,16 +119,22 @@ function Home({ data, onStart, onVisit, onArchive }: {
 }
 
 function Archive({ data, onVisit, onStart }: { data: ViewState; onVisit: (id: string) => void; onStart: () => void }) {
+  const stages: HouseStage[] = ['看房中', '待复看', '谈判签约', '已放弃'];
   return <>
     <div className="page-heading"><div><p className="eyebrow">本机档案</p><h1>房屋档案</h1></div>
       <button className="primary-button" onClick={onStart}><Icon name="add"/>新建房屋</button></div>
-    {data.houses.length > 0 ? <section aria-label="看房中的房屋">
-      <div className="section-head"><h2>看房中</h2><span className="muted">{data.houses.length} 套房</span></div>
-      <div className="archive-list">{data.houses.map(house => <button className="archive-row" key={house.id} onClick={() => onVisit(house.id)}>
+    {data.houses.length > 0 ? stages.map(stage => {
+      const houses = data.houses.filter(house => (house.stage ?? '看房中') === stage);
+      if (!houses.length) return null;
+      const rows = <div className="archive-list">{houses.map(house => <button className="archive-row" key={house.id} onClick={() => onVisit(house.id)}>
         <span className="row-icon"><Icon name="home"/></span><span className="row-copy"><strong>{house.name}</strong>
           <small>{dateLabel(house.createdAt)}建档{house.id === data.house?.id && ' · 当前房屋'}</small></span><Icon name="next" className="row-arrow"/>
-      </button>)}</div>
-    </section> : <section className="archive-panel"><span className="panel-icon"><Icon name="archive"/></span>
+      </button>)}</div>;
+      return stage === '已放弃'
+        ? <details className="archive-group" key={stage}><summary>已放弃（{houses.length}）</summary>{rows}</details>
+        : <section aria-label={stage + '的房屋'} className="archive-group" key={stage}>
+          <div className="section-head"><h2>{stage}</h2><span className="muted">{houses.length} 套房</span></div>{rows}</section>;
+    }) : <section className="archive-panel"><span className="panel-icon"><Icon name="archive"/></span>
       <h2>还没有房屋档案</h2><p>点「新建房屋」，给要看的房子起个简称，就能开始记录。</p></section>}
   </>;
 }
@@ -119,17 +151,20 @@ function Profile({ data, onArchive }: { data: ViewState; onArchive: () => void }
   </>;
 }
 
-function Visit({ data, check, onSwitch, onNewHouse, onSelect, onStatus, onRecord, onAdd, busy }: {
+function Visit({ data, check, onSwitch, onNewHouse, onSelect, onStatus, onRecord, onAdd, onReview, onTodos, busy }: {
   data: ViewState; check?: Check; onSwitch: () => void; onNewHouse: () => void; onSelect: (id: string) => void;
-  onStatus: (check: Check, status: CheckState) => void; onRecord: (check: Check, finding?: Finding) => void; onAdd: () => void; busy: boolean;
+  onStatus: (check: Check, status: CheckState) => void; onRecord: (check: Check, finding?: Finding) => void; onAdd: () => void;
+  onReview: () => void; onTodos: () => void; busy: boolean;
 }) {
   const records = data.findings.filter(record => record.checkId === check?.id);
   return <>
-    <div className="page-heading"><div><p className="eyebrow">看房清单 · 首次到访</p><h1>{data.house?.name}</h1>
+    <div className="page-heading"><div><p className="eyebrow">看房清单 · {data.visits.length === 1 ? '首次到访' : '第 ' + data.visits.length + ' 次到访'}</p><h1>{data.house?.name}</h1>
       <p>{data.checks.filter(item => item.status === '已检查').length} / {data.checks.length} 项已检查 · {data.findings.length} 条现场记录</p></div>
       <div className="inline-actions"><button className="text-button" onClick={onSwitch}>切换房屋</button>
         <button className="secondary-button" onClick={onNewHouse}><Icon name="add"/>新建房屋</button></div>
     </div>
+    <div className="visit-actions"><button className="primary-button" onClick={onReview} disabled={busy}>结束本次看房<Icon name="arrow"/></button>
+      <button className="text-button" onClick={onTodos} disabled={busy}>复看待办（{data.todos.filter(todo => !todo.done).length}）</button></div>
     <div className="checklist-layout">
       <section className="check-selector" aria-label="检查项目">
         <div className="check-list">{data.checks.map(item => <button key={item.id} className="check-row" disabled={busy}
@@ -222,9 +257,11 @@ export default function App() {
   }
   function display(view: ViewState, nextPage: Page, preferred?: string) {
     const chosen = view.checks.find(check => check.id === preferred)?.id || view.checkId;
-    const validPage = nextPage === 'visit' && !view.house ? 'archive' : nextPage;
+    let validPage = nextPage;
+    if (['visit', 'review', 'todos'].includes(nextPage) && !view.house) validPage = 'archive';
+    else if ((nextPage === 'visit' || nextPage === 'review') && closedVisit(view)) validPage = 'todos';
     setData({ ...view, checkId: chosen });
-    locate({ page: validPage, houseId: view.house?.id, checkId: chosen });
+    locate({ page: validPage, houseId: view.house?.id, visitId: view.house?.visitId, checkId: chosen });
   }
   async function refresh(restoreEditor = false) {
     if (working.current) return;
@@ -253,9 +290,10 @@ export default function App() {
         if (seq.current !== version) return;
         setModal(pending);
       }
-      const nextPage = saved?.page || (view.house ? 'visit' : 'home');
+      let nextPage = saved?.page || (view.house ? 'visit' : 'home');
+      if (nextPage === 'review' && saved?.visitId && saved.visitId !== view.house?.visitId) nextPage = 'todos';
       display(view, nextPage, saved?.checkId);
-      if (!pending && restoreEditor && nextPage === 'visit' && view.house) {
+      if (!pending && restoreEditor && nextPage === 'visit' && view.house && !closedVisit(view)) {
         const marker = readTab<OpenEditor>(editorKey);
         const check = view.checks.find(item => item.id === marker?.checkId);
         const finding = view.findings.find(item => item.id === marker?.findingId);
@@ -384,6 +422,36 @@ export default function App() {
     void refresh();
   }
 
+  async function reloadFollowUp(house: House, from: 'review' | 'todos', conflict?: 'source' | 'closed') {
+    const stillHere = () => !working.current && position.current?.page === from &&
+      position.current.houseId === house.id && (from === 'todos' || position.current.visitId === house.visitId);
+    if (!stillHere()) return;
+    const view = await loadView(house.id);
+    if (!stillHere()) return;
+    ++seq.current;
+    if (conflict === 'source' && view.house?.visitId === house.visitId && !closedVisit(view)) {
+      display(view, 'review');
+      return;
+    }
+    const abandoned = view.house?.stage === '已放弃';
+    display(view, from === 'review' && abandoned && !conflict ? 'archive' : 'todos');
+    if (from === 'review') {
+      const savedNotice = abandoned ? '已移至「已放弃」，现场记录和待办均已保留。' : '离场决定已保存。';
+      setNotice(conflict ? '另一页面已保存离场决定，已打开最新记录。' : savedNotice);
+      window.scrollTo(0, 0);
+    }
+  }
+  function reopen(house: House, action: 'restore' | 'revisit') {
+    const nextVisitId = newId();
+    void perform(async () => {
+      if (action === 'restore') await restoreHouse(house.id, house.visitId);
+      else await startRevisit(house.id, house.visitId, nextVisitId);
+      display(await loadView(house.id), action === 'restore' ? 'todos' : 'visit');
+      setNotice(action === 'restore' ? '已恢复到「待复看」。' : '已开始新的到访。');
+      window.scrollTo(0, 0);
+    });
+  }
+
   const chosen = data?.checks.find(check => check.id === data.checkId);
   return <>
     <header className="mast"><div className="mast-inner">
@@ -399,12 +467,22 @@ export default function App() {
       {data && page === 'archive' && <Archive data={data} onStart={() => openCreate()} onVisit={visit}/>}
       {data && page === 'profile' && <Profile data={data} onArchive={() => navigate('archive')}/>}
       {data && page === 'visit' && data.house && <Visit data={data} check={chosen} busy={busy}
+        onReview={() => navigate('review')} onTodos={() => navigate('todos')}
         onSwitch={() => navigate('archive')} onNewHouse={() => openCreate()} onSelect={id => visit(data.house!.id, id, true)} onStatus={changeStatus}
         onRecord={edit} onAdd={() => setModal({ type: 'check', house: data.house!, id: newId() })}/>}
+      {data?.house && page === 'review' && <DepartureReview key={data.house.visitId} data={data}
+        onConflict={sourceChanged => reloadFollowUp(data.house!, 'review', sourceChanged ? 'source' : 'closed')}
+        onBack={() => navigate('visit')} onFinished={() => reloadFollowUp(data.house!, 'review')}/>}
+      {data?.house && page === 'todos' && <FollowUpList key={data.house.id} data={data}
+        onVisit={() => navigate('visit')} onStartRevisit={() => reopen(data.house!, 'revisit')}
+        onRestore={() => reopen(data.house!, 'restore')} onArchive={() => navigate('archive')}
+        onChanged={() => reloadFollowUp(data.house!, 'todos')}/>}
       <p role="status" className={notice ? 'toast visible' : 'toast'}>{notice}</p>
     </main>
     <Navigation mobile page={page} onPage={navigate}/>
     {modal?.type === 'record' && <RecordEditor check={modal.check} houseName={modal.houseName} finding={modal.finding} knownFindings={data?.findings}
+      visitClosed={!!data?.visits.some(entry => entry.visit.id === modal.check.visitId && entry.visit.endedAt !== undefined)}
+      onRefresh={() => void refresh()}
       onClose={closeModal} onSaved={savedRecord}/>}
     {modal && modal.type !== 'record' && <NameForm key={modal.id} house={modal.type === 'house'} initialName={modal.name}
       context={modal.type === 'check' ? modal.house.name : undefined} onSubmit={saveName} onClose={closeModal}/>}

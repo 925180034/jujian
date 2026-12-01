@@ -121,6 +121,10 @@ fieldset.field { border: 0; margin: 0; padding: 0; min-width: 0 }
 .recent-finding small { grid-column:1 / -1 }
 .recent-finding strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .action-error { background:var(--warn-bg); padding:var(--space-2) var(--space-3); margin-bottom:var(--space-3) }
+.visit-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-3); padding-bottom:var(--space-5) }
+.archive-group + .archive-group { margin-top:var(--space-6) }
+.archive-group summary { min-height:var(--target-min); cursor:pointer; color:var(--fg-2); font-weight:var(--weight-semibold) }
+.archive-empty { padding-block:var(--space-4); color:var(--muted) }
 .toast { pointer-events:none; position:fixed; bottom:var(--space-5); left:50%; transform:translateX(-50%); z-index:4; width:max-content; max-width:calc(100vw - 32px) }
 .toast.visible { background:var(--accent); color:var(--accent-on); padding:var(--space-2) var(--space-4); border-radius:var(--radius-control); font-size:var(--text-sm) }
 @media(max-width:760px) {

@@ -72,8 +72,9 @@ function saveError(error: unknown): string {
   return '保存失败，输入已保留。请重试。';
 }
 
-export function RecordEditor({ check, houseName, finding, knownFindings = [], onSaved, onClose }: {
+export function RecordEditor({ check, houseName, finding, knownFindings = [], visitClosed, onRefresh, onSaved, onClose }: {
   check: Check; houseName: string; finding?: Finding; knownFindings?: Finding[]; onSaved: () => void; onClose: () => void;
+  visitClosed: boolean; onRefresh: () => void;
 }) {
   const scope = draftScope(check, finding);
   const [saved] = useState(() => readDrafts(scope, knownFindings, finding));
@@ -161,7 +162,7 @@ export function RecordEditor({ check, houseName, finding, knownFindings = [], on
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (lock.current || photoBusy || conflict || missingPhoto) return;
+    if (lock.current || photoBusy || conflict || missingPhoto || visitClosed) return;
     if (!draft.body.trim()) {
       setError('请写下看到的情况或对方的原话。');
       input.current?.focus();
@@ -181,7 +182,13 @@ export function RecordEditor({ check, houseName, finding, knownFindings = [], on
       persist();
       if (cause instanceof Error && cause.name === 'ConflictError') {
         try {
-          const latest = (await loadView(check.houseId)).findings.find(record => record.id === draft.id);
+          const view = await loadView(check.houseId);
+          const visit = view.visits.find(entry => entry.visit.id === check.visitId);
+          if (visit?.visit.endedAt !== undefined) {
+            onRefresh();
+            return;
+          }
+          const latest = view.findings.find(record => record.id === draft.id);
           if (!latest) throw new Error();
           setConflict(latest);
         } catch {
@@ -240,7 +247,8 @@ export function RecordEditor({ check, houseName, finding, knownFindings = [], on
         {photoError && <p role="alert" className="error-message">{photoError}</p>}
       </div>
       {draftWarning && <p role="alert" className="error-message">{draftWarning}</p>}
-      {conflict && <div className="conflict-message" role="alert">
+      {visitClosed && <p className="error-message" role="alert">另一页面已结束本次看房。你的输入仍在上方，可复制到下次到访的记录中。</p>}
+      {conflict && !visitClosed && <div className="conflict-message" role="alert">
         <strong>另一页面已修改这条记录</strong><p>你的输入仍在上方。已保存的版本如下。</p>
         <blockquote>{conflict.kind}{conflict.speaker && ' · ' + conflict.speaker}<br/>{conflict.body}</blockquote>
         {conflict.photo && <LocalPhoto blob={conflict.photo} alt="已保存版本的现场照片"/>}
@@ -260,7 +268,7 @@ export function RecordEditor({ check, houseName, finding, knownFindings = [], on
             finishDraft();
             onClose();
           }}>{confirmDiscard ? '确认舍弃草稿' : '舍弃草稿'}</button>}
-        <button type="submit" className="primary-button" disabled={busy || photoBusy || !!conflict || missingPhoto}>
+        <button type="submit" className="primary-button" disabled={busy || photoBusy || !!conflict || missingPhoto || visitClosed}>
         {busy ? '正在保存…' : needsRetry ? '重试保存' : '保存记录'}<Icon name="check"/></button></div>
     </form>
   </Dialog>;

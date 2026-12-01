@@ -7,11 +7,17 @@ export const checklist = [
 
 export type CheckState = '未查' | '已检查' | '待复看';
 export type NoteKind = '现场观察' | '对方承诺';
+export type Decision = '安排复看' | '继续谈' | '放弃此房';
+export type HouseStage = '看房中' | '待复看' | '谈判签约' | '已放弃';
+export const decisionStages: Record<Decision, HouseStage> = {
+  安排复看: '待复看', 继续谈: '谈判签约', 放弃此房: '已放弃',
+};
 export interface House {
   id: string;
   name: string;
   visitId: string;
   createdAt: number;
+  stage?: HouseStage;
 }
 export interface Check {
   id: string;
@@ -42,5 +48,39 @@ export interface ViewState {
   checks: Check[];
   findings: Finding[];
   checkId?: string;
+  visits: VisitSummary[];
+  todos: FollowUp[];
 }
 export type FindingInput = Omit<Finding, 'revision' | 'createdAt' | 'updatedAt'>;
+
+export interface Visit {
+  id: string;
+  houseId: string;
+  createdAt: number;
+  endedAt?: number;
+  decision?: Decision;
+}
+export interface SourceRef {
+  kind: 'check' | 'finding';
+  id: string;
+}
+export interface SelectedSource extends SourceRef {
+  revision: number;
+}
+export interface FollowUp {
+  id: string;
+  houseId: string;
+  visitId: string;
+  source: SourceRef;
+  label: string;
+  context: string;
+  done: boolean;
+  revision: number;
+  replies: { id: string; body: string; createdAt: number }[];
+  createdAt: number;
+}
+export interface VisitSummary {
+  visit: Visit;
+  checks: Check[];
+  findings: Finding[];
+}
