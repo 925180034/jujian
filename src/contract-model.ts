@@ -1,0 +1,93 @@
+export const contractCategories = ['租金押金', '额外费用', '维修责任', '提前退租'] as const;
+export const comparisons = ['文字相符', '表述有差异', '当前材料未找到'] as const;
+export const attentionLevels = ['需要确认', '重点关注', '信息提示'] as const;
+export const evidenceKinds = ['合同原文', '补充约定', '口头答复'] as const;
+
+export type Category = typeof contractCategories[number];
+export type Comparison = typeof comparisons[number];
+export type Attention = typeof attentionLevels[number];
+export type EvidenceKind = typeof evidenceKinds[number];
+
+export function historicalTodo(todo: { versionId?: string }, currentVersionId?: string) {
+  return todo.versionId !== undefined && todo.versionId !== currentVersionId;
+}
+
+export interface ContractSegment {
+  id: string;
+  text: string;
+  page?: number;
+}
+
+export interface ContractInput {
+  source: 'paste' | 'pdf';
+  scope: 'full' | 'excerpt' | 'partial';
+  segments: ContractSegment[];
+  filename?: string;
+  originalFile?: Blob;
+  pageCount?: number;
+  failedPages?: { page: number; reason: string }[];
+}
+
+export interface ContractVersion extends ContractInput {
+  id: string;
+  houseId: string;
+  number: number;
+  createdAt: number;
+}
+
+export interface Quote {
+  versionId: string;
+  segmentId: string;
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface ContractItemDraft {
+  question: string;
+  attention: Attention;
+  category?: Category;
+  promiseId?: string;
+  promiseRevision?: number;
+  comparison?: Comparison;
+  quote?: Quote;
+}
+
+export interface ContractEvidenceContext {
+  question: string;
+  contentRevision: number;
+  category?: Category;
+  comparison?: Comparison;
+  promiseText?: string;
+  quote?: Quote;
+}
+
+export interface ContractReply {
+  id: string;
+  body: string;
+  createdAt: number;
+  context?: ContractEvidenceContext;
+}
+
+export interface Verification {
+  id: string;
+  createdAt: number;
+  action: 'verify' | 'reopen';
+  basis?: EvidenceKind;
+  note: string;
+  quote?: Quote;
+  context?: ContractEvidenceContext;
+}
+
+export interface ContractItem extends ContractItemDraft {
+  id: string;
+  houseId: string;
+  versionId: string;
+  revision: number;
+  contentRevision: number;
+  promiseText?: string;
+  promiseSpeaker?: string;
+  verified: boolean;
+  history: Verification[];
+  replies: ContractReply[];
+}

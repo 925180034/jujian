@@ -1,5 +1,19 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
+
+// Ship the notices that accompany the bundled PDF reader, character maps and fonts.
+function pdfResourceLicenses() {
+  return {
+    name: 'jujian-pdf-licenses',
+    buildStart() {
+      const files = ['LICENSE', 'cmaps/LICENSE', 'standard_fonts/LICENSE_FOXIT', 'standard_fonts/LICENSE_LIBERATION'];
+      const notices = files.map(path => path + '\n' + readFileSync(new URL('./node_modules/pdfjs-dist/' + path, import.meta.url), 'utf8'));
+      this.emitFile({ type: 'asset', fileName: 'pdfjs-licenses.txt', source: notices.join('\n\n') });
+    },
+    apply: 'build',
+  };
+}
 
 // Only precache the public build. Photos, records and API responses stay outside this cache.
 function offlineShell() {
@@ -41,4 +55,4 @@ self.addEventListener('fetch', event => {
   };
 }
 
-export default defineConfig({ base: './', plugins: [offlineShell()] });
+export default defineConfig({ base: './', plugins: [pdfResourceLicenses(), offlineShell()] });

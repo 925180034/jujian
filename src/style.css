@@ -123,6 +123,9 @@ fieldset.field { border: 0; margin: 0; padding: 0; min-width: 0 }
 .action-error { background:var(--warn-bg); padding:var(--space-2) var(--space-3); margin-bottom:var(--space-3) }
 .visit-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-3); padding-bottom:var(--space-5) }
 .archive-group + .archive-group { margin-top:var(--space-6) }
+.archive-entry { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:var(--space-2); border-bottom:1px solid var(--border) }
+.archive-entry .archive-row { border-bottom:0 }
+.hero-copy > .text-button { margin-inline-start:var(--space-1) }
 .archive-group summary { min-height:var(--target-min); cursor:pointer; color:var(--fg-2); font-weight:var(--weight-semibold) }
 .archive-empty { padding-block:var(--space-4); color:var(--muted) }
 .toast { pointer-events:none; position:fixed; bottom:var(--space-5); left:50%; transform:translateX(-50%); z-index:4; width:max-content; max-width:calc(100vw - 32px) }

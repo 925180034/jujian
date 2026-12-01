@@ -1,3 +1,5 @@
+import type { ContractItem, ContractReply, ContractVersion } from './contract-model.ts';
+
 export const checklist = [
   ['用水与渗漏', '打开水龙头，看看水槽下方和墙角。'],
   ['噪声与采光', '在卧室关窗听一会儿，记下看房时段。'],
@@ -50,6 +52,8 @@ export interface ViewState {
   checkId?: string;
   visits: VisitSummary[];
   todos: FollowUp[];
+  contracts: ContractVersion[];
+  contractItems: ContractItem[];
 }
 export type FindingInput = Omit<Finding, 'revision' | 'createdAt' | 'updatedAt'>;
 
@@ -67,18 +71,21 @@ export interface SourceRef {
 export interface SelectedSource extends SourceRef {
   revision: number;
 }
-export interface FollowUp {
+type FollowUpOrigin =
+  | { source: SourceRef; visitId: string; versionId?: never }
+  | { source: { kind: 'contract'; id: string }; versionId: string; visitId?: never };
+
+export type FollowUp = FollowUpOrigin & {
   id: string;
   houseId: string;
-  visitId: string;
-  source: SourceRef;
   label: string;
   context: string;
   done: boolean;
   revision: number;
-  replies: { id: string; body: string; createdAt: number }[];
+  contentRevision?: number;
+  replies: ContractReply[];
   createdAt: number;
-}
+};
 export interface VisitSummary {
   visit: Visit;
   checks: Check[];

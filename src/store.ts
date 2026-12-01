@@ -1,6 +1,10 @@
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb';
 import { newId } from './drafts.ts';
 import {
+  attentionLevels, comparisons, contractCategories, evidenceKinds,
+  type ContractEvidenceContext, type ContractInput, type ContractItem, type ContractItemDraft, type ContractVersion, type Quote, type Verification,
+} from './contract-model.ts';
+import {
   checklist, decisionStages, type Check, type CheckState, type Decision, type Finding, type FindingInput,
   type FollowUp, type House, type SelectedSource, type SourceRef, type Visit, type ViewState,
 } from './model.ts';
@@ -23,15 +27,17 @@ interface ViewingDatabase extends DBSchema {
   findings: { key: string; value: Finding; indexes: { byVisit: [string, string] } };
   locations: { key: string; value: Location };
   todos: { key: string; value: FollowUp; indexes: { byHouse: string; bySource: [string, string, string] } };
+  contracts: { key: string; value: ContractVersion; indexes: { byNumber: [string, number] } };
+  contractItems: { key: string; value: ContractItem; indexes: { byVersion: [string, string]; byPromise: [string, string, string] } };
 }
 
-const stores = ['houses', 'visits', 'checks', 'findings', 'locations', 'todos'] as const;
+const stores = ['houses', 'visits', 'checks', 'findings', 'locations', 'todos', 'contracts', 'contractItems'] as const;
 type Mode = 'readonly' | 'readwrite';
 type Transaction<M extends Mode> = IDBPTransaction<ViewingDatabase, typeof stores, M>;
 type Write = Transaction<'readwrite'>;
 
 async function transact<M extends Mode, T>(mode: M, work: (tx: Transaction<M>) => Promise<T>): Promise<T> {
-  const db = await openDB<ViewingDatabase>('jujian-viewing', 2, {
+  const db = await openDB<ViewingDatabase>('jujian-viewing', 3, {
     upgrade(db, oldVersion, _newVersion, tx) {
       if (oldVersion < 1) {
         db.createObjectStore('houses', { keyPath: 'id' });
@@ -45,6 +51,12 @@ async function transact<M extends Mode, T>(mode: M, work: (tx: Transaction<M>) =
         const todos = db.createObjectStore('todos', { keyPath: 'id' });
         todos.createIndex('byHouse', 'houseId');
         todos.createIndex('bySource', ['houseId', 'source.kind', 'source.id'], { unique: true });
+      }
+      if (oldVersion < 3) {
+        db.createObjectStore('contracts', { keyPath: 'id' }).createIndex('byNumber', ['houseId', 'number'], { unique: true });
+        const items = db.createObjectStore('contractItems', { keyPath: 'id' });
+        items.createIndex('byVersion', ['houseId', 'versionId']);
+        items.createIndex('byPromise', ['houseId', 'versionId', 'promiseId'], { unique: true });
       }
     },
   });
@@ -69,10 +81,14 @@ function scopeError() {
   return new Error('房屋、到访或检查项已变更，请重新打开这套房。');
 }
 
-function conflictError() {
-  const error = new Error('另一页面已保存了更新。请查看已存内容，再决定如何修改。');
-  error.name = 'ConflictError';
+function changeError(name: 'ConflictError' | 'ReadOnlyError' | 'SourceChangedError', message: string) {
+  const error = new Error(message);
+  error.name = name;
   return error;
+}
+
+function conflictError() {
+  return changeError('ConflictError', '另一页面已保存了更新。请查看已存内容，再决定如何修改。');
 }
 
 async function readVisit(tx: Write, houseId: string, visitId: string) {
@@ -122,7 +138,7 @@ export async function loadView(houseId?: string): Promise<ViewState> {
     const last = await tx.objectStore('locations').get('last');
     const requested = houseId ?? last?.houseId ?? houses[0]?.id;
     const house = houses.find(candidate => candidate.id === requested);
-    if (!house) return { houses, checks: [], findings: [], visits: [], todos: [] };
+    if (!house) return { houses, checks: [], findings: [], visits: [], todos: [], contracts: [], contractItems: [] };
     const history = await tx.objectStore('visits').index('byHouse').getAll(house.id);
     history.sort((a, b) => a.createdAt - b.createdAt);
     const visits = await Promise.all(history.map(async visit => {
@@ -137,8 +153,23 @@ export async function loadView(houseId?: string): Promise<ViewState> {
     const todos = await tx.objectStore('todos').index('byHouse').getAll(house.id);
     todos.sort((a, b) => a.createdAt - b.createdAt);
     const checkId = await rememberedCheck(tx, house, checks);
-    return { houses, house, checks, findings, checkId, visits, todos };
+    const contracts = await tx.objectStore('contracts').index('byNumber').getAll(contractRange(house.id));
+    contracts.reverse();
+    const byVersion = tx.objectStore('contractItems').index('byVersion');
+    const savedItems = (await Promise.all(contracts.map(version => byVersion.getAll([house.id, version.id])))).flat();
+    const contractTodos = new Map(todos.filter(t => t.source.kind === 'contract').map(t => [t.source.id, t]));
+    const contractItems = savedItems.map(saved => {
+      const linked = contractTodos.get(saved.id);
+      const item = restoreItem(saved, linked);
+      if (linked) linked.contentRevision = item.contentRevision;
+      return item;
+    });
+    return { houses, house, checks, findings, checkId, visits, todos, contracts, contractItems };
   });
+}
+
+function contractRange(houseId: string) {
+  return IDBKeyRange.bound([houseId, 1], [houseId, Infinity]);
 }
 
 export async function createHouse(id: string, visitId: string, name: string): Promise<void> {
@@ -210,7 +241,7 @@ export async function setStatus(check: Check, status: CheckState): Promise<void>
   });
 }
 
-async function samePhoto(stored?: Blob, submitted?: Blob) {
+async function sameBlob(stored?: Blob, submitted?: Blob) {
   if (!stored || !submitted) return stored === submitted;
   if (stored.type !== submitted.type || stored.size !== submitted.size) return false;
   const [first, second] = await Promise.all([stored.arrayBuffer(), submitted.arrayBuffer()]);
@@ -240,7 +271,7 @@ export async function saveFinding(input: FindingInput, expectedRevision: number)
   });
   // Blob reads are asynchronous and would let an IndexedDB transaction close.
   // A matching retry is read-only, so compare its immutable snapshot after completion.
-  if (retry && !await samePhoto(retry.photo, input.photo)) throw conflictError();
+  if (retry && !await sameBlob(retry.photo, input.photo)) throw conflictError();
 }
 
 async function sourceText(tx: Write, houseId: string, visitId: string, source: SourceRef) {
@@ -259,9 +290,7 @@ async function sourceText(tx: Write, houseId: string, visitId: string, source: S
 async function ensureFollowUp(tx: Write, houseId: string, visitId: string, source: SourceRef | SelectedSource) {
   const { label, context, revision } = await sourceText(tx, houseId, visitId, source);
   if ('revision' in source && source.revision !== revision) {
-    const error = new Error('选中的现场记录或检查状态已有更新，请重新查看并勾选。');
-    error.name = 'SourceChangedError';
-    throw error;
+    throw changeError('SourceChangedError', '选中的现场记录或检查状态已有更新，请重新查看并勾选。');
   }
   const todos = tx.objectStore('todos');
   const existing = await todos.index('bySource').get([houseId, source.kind, source.id]);
@@ -342,6 +371,10 @@ export async function restoreHouse(houseId: string, visitId: string): Promise<vo
 async function readTodo(tx: Write, houseId: string, todoId: string) {
   const todo = await tx.objectStore('todos').get(todoId);
   if (!todo || todo.houseId !== houseId) throw scopeError();
+  if (todo.source.kind === 'contract') {
+    if (!todo.versionId) throw scopeError();
+    await requireLatestContract(tx, houseId, todo.versionId);
+  }
   return todo;
 }
 
@@ -358,12 +391,18 @@ export async function setTodoDone(houseId: string, todoId: string, done: boolean
   });
 }
 
-export async function appendReply(houseId: string, todoId: string, replyId: string, body: string): Promise<void> {
+export async function appendReply(houseId: string, todoId: string, replyId: string, body: string, expectedContentRevision?: number): Promise<void> {
   const trimmed = body.trim();
   if (!trimmed) throw new Error('请填写对方的答复。');
   if (!replyId) throw scopeError();
   await transact('readwrite', async tx => {
     const todo = await readTodo(tx, houseId, todoId);
+    if (todo.versionId) {
+      const { item } = await currentItem(tx, houseId, todo.versionId, todo.source.id);
+      // Four-argument callers saw the original question. An edited question needs explicit confirmation.
+      await appendContractReply(tx, item, todo, replyId, trimmed, expectedContentRevision ?? 1);
+      return;
+    }
     const existing = todo.replies.find(reply => reply.id === replyId);
     if (existing) {
       if (existing.body !== trimmed) throw conflictError();
@@ -371,5 +410,263 @@ export async function appendReply(houseId: string, todoId: string, replyId: stri
     }
     const reply = { id: replyId, body: trimmed, createdAt: Date.now() };
     await tx.objectStore('todos').put({ ...todo, replies: [...todo.replies, reply], revision: todo.revision + 1 });
+  });
+}
+
+function validateContract(input: ContractInput) {
+  const { source, scope, segments, pageCount, failedPages = [] } = input;
+  if (!segments.length || segments.some(s => !s.id || !s.text.trim()) ||
+      new Set(segments.map(s => s.id)).size !== segments.length) {
+    throw new Error('请提供带有唯一段落位置的可读合同文字。');
+  }
+  if (source === 'paste') {
+    if ((scope !== 'full' && scope !== 'excerpt') || segments.some(s => s.page !== undefined) ||
+        pageCount !== undefined || failedPages.length || input.originalFile) {
+      throw new Error('请确认粘贴合同的段落和核对范围。');
+    }
+    return;
+  }
+  if (source !== 'pdf' || !pageCount || !Number.isSafeInteger(pageCount) || pageCount < 1 ||
+      !input.originalFile || !['full', 'excerpt', 'partial'].includes(scope)) {
+    throw new Error('请重新选择 PDF 并确认可读取的页码。');
+  }
+  const pageInRange = (page: number | undefined) => page !== undefined && Number.isInteger(page) && page >= 1 && page <= pageCount;
+  const read = new Set(segments.map(s => s.page));
+  const failed = new Set(failedPages.map(f => f.page));
+  if (segments.some(s => !pageInRange(s.page)) || failedPages.some(f => !pageInRange(f.page) || !f.reason.trim() || read.has(f.page)) ||
+      failed.size !== failedPages.length || read.size + failed.size !== pageCount || (scope === 'partial') !== (failed.size > 0)) {
+    throw new Error('可读页与未读取页必须覆盖所选 PDF，并与核对范围一致。');
+  }
+}
+
+// Compare immutable import fields in a fixed order, independent of the caller's object layout.
+function sameMaterial(a: ContractInput, b: ContractInput) {
+  const failedA = a.failedPages ?? [];
+  const failedB = b.failedPages ?? [];
+  return a.source === b.source && a.scope === b.scope && a.filename === b.filename && a.pageCount === b.pageCount &&
+    a.segments.length === b.segments.length && a.segments.every((seg, i) =>
+      seg.id === b.segments[i].id && seg.page === b.segments[i].page && seg.text === b.segments[i].text) &&
+    failedA.length === failedB.length && failedA.every((f, i) => f.page === failedB[i].page && f.reason === failedB[i].reason);
+}
+
+function latestContract(tx: Write, houseId: string) {
+  return tx.objectStore('contracts').index('byNumber').openKeyCursor(contractRange(houseId), 'prev');
+}
+
+export async function createContract(houseId: string, versionId: string, input: ContractInput): Promise<void> {
+  validateContract(input);
+  const retry = await transact('readwrite', async tx => {
+    if (!versionId || !await tx.objectStore('houses').getKey(houseId)) throw scopeError();
+    const versions = tx.objectStore('contracts');
+    const existing = await versions.get(versionId);
+    if (existing) {
+      if (existing.houseId !== houseId || !sameMaterial(existing, input)) throw conflictError();
+      return existing;
+    }
+    const latest = await latestContract(tx, houseId);
+    await versions.add({ ...input, id: versionId, houseId, number: (latest?.key[1] ?? 0) + 1, createdAt: Date.now() });
+  });
+  // File reads would close the transaction. The already-saved version compared here is immutable.
+  if (retry && !await sameBlob(retry.originalFile, input.originalFile)) throw conflictError();
+}
+
+async function requireLatestContract(tx: Write, houseId: string, versionId: string) {
+  if ((await latestContract(tx, houseId))?.primaryKey !== versionId) {
+    throw changeError('ReadOnlyError', '此版本已有新版，旧版仅可查看。');
+  }
+}
+
+async function currentContract(tx: Write, houseId: string, versionId: string) {
+  const version = await tx.objectStore('contracts').get(versionId);
+  if (!version || version.houseId !== houseId) throw new Error('合同版本与房屋不匹配，请重新打开。');
+  await requireLatestContract(tx, houseId, versionId);
+  return version;
+}
+
+function validateQuote(version: ContractVersion, quote: Quote) {
+  const segment = version.segments.find(s => s.id === quote.segmentId);
+  if (quote.versionId !== version.id || !segment || !Number.isInteger(quote.start) || !Number.isInteger(quote.end) ||
+      quote.start < 0 || quote.end <= quote.start || quote.end > segment.text.length ||
+      !quote.text.trim() || segment.text.slice(quote.start, quote.end) !== quote.text) {
+    throw new Error('所选原句与本版合同文字或位置不符，请重新定位。');
+  }
+}
+
+function sameQuote(a?: Quote, b?: Quote) {
+  if (!a || !b) return a === b;
+  return a.versionId === b.versionId && a.segmentId === b.segmentId && a.start === b.start && a.end === b.end && a.text === b.text;
+}
+
+function sameItemContent(a: ContractItemDraft, b: ContractItemDraft) {
+  return a.question === b.question && a.category === b.category &&
+    a.promiseId === b.promiseId && a.promiseRevision === b.promiseRevision && a.comparison === b.comparison && sameQuote(a.quote, b.quote);
+}
+
+// Early v3 records stored answers only on the linked follow-up, without point-in-time context.
+function restoreItem(item: ContractItem, linked?: FollowUp): ContractItem {
+  return { ...item, contentRevision: item.contentRevision ?? 1, replies: item.replies ?? linked?.replies ?? [] };
+}
+
+function evidenceContext(item: ContractItem): ContractEvidenceContext {
+  const { question, contentRevision, category, comparison, promiseText, quote } = item;
+  return { question, contentRevision, category, comparison, promiseText, quote };
+}
+
+function validateItem(version: ContractVersion, draft: ContractItemDraft) {
+  if (!draft.question || !attentionLevels.includes(draft.attention)) throw new Error('请填写待问问题并选择关注程度。');
+  if (draft.quote) validateQuote(version, draft.quote);
+  if (draft.promiseId) {
+    if (draft.category !== undefined || !draft.comparison || !comparisons.includes(draft.comparison) || !draft.promiseRevision) {
+      throw new Error('请确认要核对的现场承诺及对照结果。');
+    }
+    if ((draft.comparison === '当前材料未找到') === Boolean(draft.quote)) {
+      throw new Error('请选择与对照结果相符的原句或材料范围。');
+    }
+  } else if (!draft.category || !contractCategories.includes(draft.category) ||
+      draft.promiseId !== undefined || draft.promiseRevision !== undefined || draft.comparison !== undefined) {
+    throw new Error('请选择这条待问问题的类别。');
+  }
+}
+
+async function promiseSnapshot(tx: Write, houseId: string, draft: ContractItemDraft, stored?: ContractItem) {
+  if (!draft.promiseId) return {};
+  if (stored?.promiseId === draft.promiseId && stored.promiseRevision === draft.promiseRevision) {
+    return { promiseText: stored.promiseText, promiseSpeaker: stored.promiseSpeaker };
+  }
+  const finding = await tx.objectStore('findings').get(draft.promiseId);
+  if (!finding || finding.houseId !== houseId || finding.kind !== '对方承诺' || finding.revision !== draft.promiseRevision) {
+    throw changeError('SourceChangedError', '现场承诺已变更或不属于此房，请重新选择。');
+  }
+  return { promiseText: finding.body, promiseSpeaker: finding.speaker };
+}
+
+export async function saveContractItem(houseId: string, versionId: string, itemId: string, input: ContractItemDraft, expectedRevision: number): Promise<void> {
+  // Only accept editable fields. Ownership, snapshots and verification history come from storage.
+  const { attention, category, promiseId, promiseRevision, comparison, quote } = input;
+  const draft = { question: input.question.trim(), attention, category, promiseId, promiseRevision, comparison, quote };
+  await transact('readwrite', async tx => {
+    const version = await currentContract(tx, houseId, versionId);
+    validateItem(version, draft);
+    const items = tx.objectStore('contractItems');
+    const saved = await items.get(itemId);
+    if (!itemId || (saved && (saved.houseId !== houseId || saved.versionId !== versionId))) throw scopeError();
+    const todos = tx.objectStore('todos');
+    const linked = saved && await todos.index('bySource').get([houseId, 'contract', itemId]);
+    const stored = saved && restoreItem(saved, linked);
+    if (expectedRevision !== (stored?.revision ?? 0)) {
+      if (stored?.revision === expectedRevision + 1 && stored.attention === draft.attention && sameItemContent(stored, draft)) return;
+      throw conflictError();
+    }
+    if (stored?.verified) throw new Error('请先重新打开这条已核实的问题，再修改关联或问法。');
+    const snapshot = await promiseSnapshot(tx, houseId, draft, stored);
+    if (promiseId) {
+      const linked = await items.index('byPromise').getKey([houseId, versionId, promiseId]);
+      if (linked && linked !== itemId) throw changeError('ConflictError', '本版本已有这条承诺的核对项，请打开已有记录。');
+    }
+    const item: ContractItem = {
+      ...draft, ...snapshot, id: itemId, houseId, versionId,
+      verified: false, history: stored?.history ?? [], revision: expectedRevision + 1,
+      replies: stored?.replies ?? [],
+      contentRevision: stored ? stored.contentRevision + (sameItemContent(stored, draft) ? 0 : 1) : 1,
+    };
+    await items.put(item);
+    if (linked) {
+      const context = contractTodoContext(version, item);
+      if (linked.contentRevision !== item.contentRevision) {
+        await todos.put({ ...linked, label: item.question, context, contentRevision: item.contentRevision, revision: linked.revision + 1 });
+      }
+    }
+  });
+}
+
+async function currentItem(tx: Write, houseId: string, versionId: string, itemId: string) {
+  const version = await currentContract(tx, houseId, versionId);
+  const item = await tx.objectStore('contractItems').get(itemId);
+  if (!item || item.houseId !== houseId || item.versionId !== versionId) throw new Error('核对项与当前合同不匹配。');
+  const linked = await tx.objectStore('todos').index('bySource').get([houseId, 'contract', itemId]);
+  return { version, item: restoreItem(item, linked), linked };
+}
+
+export async function recordVerification(
+  houseId: string, versionId: string, itemId: string, event: Omit<Verification, 'createdAt'>, expectedRevision: number,
+): Promise<void> {
+  await transact('readwrite', async tx => {
+    const { version, item } = await currentItem(tx, houseId, versionId, itemId);
+    const { id, action, basis } = event;
+    const note = event.note.trim();
+    const existing = item.history.find(entry => entry.id === id);
+    let quote = event.quote;
+    if (!id) throw new Error('核实记录缺少操作标识。');
+    if (action === 'verify') {
+      if (!basis || !evidenceKinds.includes(basis)) throw new Error('请选择核实依据。');
+      if (basis === '合同原文') {
+        quote ??= existing?.quote ?? item.quote;
+        if (!quote) throw new Error('请选择用于核实的合同原句。');
+        validateQuote(version, quote);
+      } else if (quote || !note) {
+        throw new Error('请填写本次沟通的具体依据。');
+      }
+    } else if (action !== 'reopen' || basis || quote) {
+      throw new Error('核实记录的动作与依据不符。');
+    }
+    if (existing) {
+      if (existing.action === action && existing.basis === basis && existing.note === note && sameQuote(existing.quote, quote)) return;
+      throw conflictError();
+    }
+    if (item.revision !== expectedRevision || (action === 'reopen' && !item.verified)) throw conflictError();
+    const entry: Verification = { id, action, basis, quote, note, createdAt: Date.now(), context: evidenceContext(item) };
+    await tx.objectStore('contractItems').put({
+      ...item, verified: action === 'verify', history: [...item.history, entry], revision: item.revision + 1,
+    });
+  });
+}
+
+async function appendContractReply(
+  tx: Write, item: ContractItem, linked: FollowUp | undefined, replyId: string, body: string, expectedContentRevision: number,
+) {
+  const existing = item.replies.find(reply => reply.id === replyId);
+  if (existing) {
+    if (existing.body !== body || (existing.context && existing.context.contentRevision !== expectedContentRevision)) throw conflictError();
+    return;
+  }
+  if (item.contentRevision !== expectedContentRevision) {
+    throw changeError('SourceChangedError', '问题或关联原句已有更新，请查看后再记录答复。');
+  }
+  const reply = { id: replyId, body, createdAt: Date.now(), context: evidenceContext(item) };
+  const replies = [...item.replies, reply];
+  await tx.objectStore('contractItems').put({ ...item, replies });
+  if (linked) await tx.objectStore('todos').put({ ...linked, contentRevision: item.contentRevision, replies, revision: linked.revision + 1 });
+}
+
+export async function recordContractReply(
+  houseId: string, versionId: string, itemId: string, replyId: string, body: string, expectedContentRevision: number,
+): Promise<void> {
+  const trimmed = body.trim();
+  if (!trimmed) throw new Error('请填写对方的答复。');
+  if (!replyId) throw scopeError();
+  await transact('readwrite', async tx => {
+    const { item, linked } = await currentItem(tx, houseId, versionId, itemId);
+    await appendContractReply(tx, item, linked, replyId, trimmed, expectedContentRevision);
+  });
+}
+
+function contractTodoContext(version: ContractVersion, item: ContractItem) {
+  const segments = version.segments;
+  const index = item.quote ? segments.findIndex(s => s.id === item.quote?.segmentId) : -1;
+  const location = index < 0 ? undefined : version.source === 'pdf' ? '第 ' + segments[index].page + ' 页' : '第 ' + (index + 1) + ' 段';
+  return ['合同 V' + version.number, item.comparison ?? item.category, location].filter(Boolean).join(' · ');
+}
+
+export async function addContractTodo(houseId: string, versionId: string, itemId: string, expectedRevision: number): Promise<void> {
+  await transact('readwrite', async tx => {
+    const { version, item, linked } = await currentItem(tx, houseId, versionId, itemId);
+    const todos = tx.objectStore('todos');
+    if (linked) return;
+    if (item.revision !== expectedRevision) throw conflictError();
+    await todos.add({
+      id: newId(), houseId, versionId, source: { kind: 'contract', id: itemId }, label: item.question,
+      context: contractTodoContext(version, item), contentRevision: item.contentRevision,
+      done: false, revision: 1, replies: item.replies, createdAt: Date.now(),
+    });
   });
 }

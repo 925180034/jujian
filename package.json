@@ -8,10 +8,15 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/store.test.ts",
+    "test": "node --test tests/*.test.ts",
     "test:e2e": "npm run build && playwright test"
   },
-  "dependencies": { "idb": "^8.0.3", "react": "^19.2.0", "react-dom": "^19.2.0" },
+  "dependencies": {
+    "idb": "^8.0.3",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
   "devDependencies": {
     "@playwright/test": "^1.56.1",
     "@types/react": "^19.2.0",

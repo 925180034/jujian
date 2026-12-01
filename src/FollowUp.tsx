@@ -1,13 +1,14 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Dialog, Icon, LocalPhoto, newId } from './Editor';
 import { addFollowUp, appendReply, finishVisit, setTodoDone } from './store';
+import { historicalTodo } from './contract-model';
 import type { Decision, FollowUp, House, SelectedSource, SourceRef, ViewState, VisitSummary } from './model';
 import './follow-up.css';
 
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const decisions: Decision[] = ['安排复看', '继续谈', '放弃此房'];
 const visitName = (index: number) => index === 0 ? '首次到访' : `第 ${index + 1} 次到访`;
-const sourceKey = (source: SourceRef) => source.kind + '/' + source.id;
+const sourceKey = (source: FollowUp['source']) => source.kind + '/' + source.id;
 
 interface SourceLine {
   source: SourceRef;
@@ -58,7 +59,7 @@ function useLocalSave(onConflict?: (sourceChanged: boolean) => Promise<void>) {
     } catch (cause) {
       if (committed) {
         setError('已保存到本机，暂时无法读取最新记录。请重试。');
-      } else if (cause instanceof Error && (cause.name === 'ConflictError' || cause.name === 'SourceChangedError')) {
+      } else if (cause instanceof Error && ['ConflictError', 'SourceChangedError', 'ReadOnlyError'].includes(cause.name)) {
         const sourceChanged = cause.name === 'SourceChangedError';
         if (onConflict) {
           try { await onConflict(sourceChanged); }
@@ -178,13 +179,14 @@ function DepartureForm({ data, house, onBack, onFinished, onConflict }: Departur
 type FollowUpProps = {
   data: ViewState; onVisit: () => void; onStartRevisit: () => void; onRestore: () => void;
   onArchive: () => void; onChanged: () => Promise<void>;
+  initialTodoId?: string; onContracts: (versionId?: string, itemId?: string) => void;
 };
 
 function focusTodo(id: string) {
   document.getElementById('todo-' + id)?.focus();
 }
 
-type ReplyDraft = { id: string; body: string };
+type ReplyDraft = { id: string; body: string; contentRevision?: number; question?: string };
 
 function readReplyDraft(key: string, todo: FollowUp): ReplyDraft {
   try {
@@ -193,14 +195,15 @@ function readReplyDraft(key: string, todo: FollowUp): ReplyDraft {
       const stored = todo.replies.find(reply => reply.id === draft.id);
       if (!stored) return draft;
       // A copied tab can still hold this ID with a different, unsaved answer.
-      if (stored.body !== draft.body.trim()) return { id: newId(), body: draft.body };
+      if (stored.body !== draft.body.trim()) return { ...draft, id: newId() };
     }
   } catch { /* The reply can still be saved directly to IndexedDB. */ }
-  return { id: newId(), body: '' };
+  return { id: newId(), body: '', contentRevision: todo.contentRevision, question: todo.label };
 }
 
-function ReplyForm({ house, todo, onChanged, onClose }: {
+function ReplyForm({ house, todo, readonly, onChanged, onClose }: {
   house: House; todo: FollowUp; onChanged: () => Promise<void>; onClose: () => void;
+  readonly: boolean;
 }) {
   const key = 'jujian.reply.draft.v1/' + encodeURIComponent(house.id) + '/' + encodeURIComponent(todo.id);
   const [draft, setDraft] = useState(() => readReplyDraft(key, todo));
@@ -209,27 +212,28 @@ function ReplyForm({ house, todo, onChanged, onClose }: {
   const input = useRef<HTMLTextAreaElement>(null);
   const { busy, written, error, save } = useLocalSave(async () => {
     await onChanged();
-    update(draft.body, newId());
+    persist({ ...draft, id: newId() });
   });
-  function update(body: string, id = draft.id) {
-    const next = { id, body };
+  const changed = todo.source.kind === 'contract' && draft.contentRevision !== todo.contentRevision;
+  function persist(next: ReplyDraft) {
     setDraft(next);
     setInvalid(false);
     try {
-      if (body) sessionStorage.setItem(key, JSON.stringify(next));
+      if (next.body) sessionStorage.setItem(key, JSON.stringify(next));
       else sessionStorage.removeItem(key);
       setDraftWarning(false);
     } catch { setDraftWarning(true); }
   }
   function submit(event: FormEvent) {
     event.preventDefault();
+    if ((readonly || changed) && !written) return;
     if (!draft.body.trim()) {
       setInvalid(true);
       input.current?.focus();
       return;
     }
     void save(async () => {
-      await appendReply(house.id, todo.id, draft.id, draft.body.trim());
+      await appendReply(house.id, todo.id, draft.id, draft.body.trim(), draft.contentRevision);
       try { sessionStorage.removeItem(key); } catch { /* A committed reply ID also invalidates its draft. */ }
     }, async () => {
       await onChanged();
@@ -239,21 +243,31 @@ function ReplyForm({ house, todo, onChanged, onClose }: {
   return <Dialog title="记录答复" context={house.name} busy={busy} onClose={onClose}>
     <form className="form-stack" onSubmit={submit}>
       <blockquote className="reply-subject">{todo.label}</blockquote>
+      {changed && !readonly && <div className="conflict-message">
+        <p>问题或所引条款已修改。请确认这条答复是否仍适用。</p>
+        {draft.question && <p>原问题　{draft.question}</p>}
+        <p>{todo.context}</p>
+        <button type="button" className="secondary-button" onClick={() => persist({
+          ...draft, id: newId(), contentRevision: todo.contentRevision, question: todo.label,
+        })}>按当前问题记录答复</button>
+      </div>}
       <label className="field">答复内容
-        <textarea rows={4} data-initial-focus ref={input} aria-required="true" value={draft.body} disabled={busy || written}
-          onChange={event => update(event.target.value)} placeholder="写下对方怎么说，可以一并记下是谁答复的"/>
+        <textarea rows={4} data-initial-focus ref={input} aria-required="true" value={draft.body} readOnly={readonly} disabled={busy || written}
+          onChange={event => persist({ ...draft, body: event.target.value })} placeholder="写下对方怎么说，可以一并记下是谁答复的"/>
       </label>
       {draftWarning && <p className="muted" role="status">此页无法暂存草稿，关闭前请保存答复。</p>}
       {(invalid || error) && <p className="error-message" role="alert">{invalid ? '请先写下答复内容。' : error}</p>}
-      <div className="form-actions"><button type="submit" className="primary-button" disabled={busy}>
+      {readonly && <p role="status">已导入新版合同。旧版待办现为只读，你可以复制上方的答复。</p>}
+      <div className="form-actions"><button type="submit" className="primary-button" disabled={busy || ((readonly || changed) && !written)}>
         {busy ? '正在保存…' : error ? '重试' : '保存答复'}<Icon name="check"/>
       </button></div>
     </form>
   </Dialog>;
 }
 
-function TodoRow({ todo, visitLabel, onReply, onChanged }: {
-  todo: FollowUp; visitLabel: string; onReply: () => void; onChanged: () => Promise<void>;
+function TodoRow({ todo, visitLabel, readonly, onReply, onChanged, onContracts }: {
+  todo: FollowUp; visitLabel?: string; onReply: () => void; onChanged: () => Promise<void>;
+  readonly: boolean; onContracts: FollowUpProps['onContracts'];
 }) {
   const { busy, error, save } = useLocalSave(onChanged);
   function toggleDone() {
@@ -263,19 +277,26 @@ function TodoRow({ todo, visitLabel, onReply, onChanged }: {
     });
   }
   return <li className="todo-row" id={'todo-' + todo.id} tabIndex={-1}>
-    <p className="source-detail">{visitLabel} · {todo.context}</p>
+    <p className="source-detail">{visitLabel && visitLabel + ' · '}{todo.context}</p>
     <h3>{todo.label}</h3>
     {todo.replies.length > 0 && <ol className="reply-history" aria-label="答复历史">
       {todo.replies.map(reply => <li key={reply.id}>
         <small>答复 · <time dateTime={new Date(reply.createdAt).toISOString()}>{dateFormat.format(reply.createdAt)}</time></small>
+        {reply.context && reply.context.contentRevision !== todo.contentRevision && <>
+          <small>答复当时的问题　{reply.context.question}</small>
+          {reply.context.quote && <small>当时所引原句　{reply.context.quote.text}</small>}
+        </>}
         <p>{reply.body}</p>
       </li>)}
     </ol>}
     <div className="inline-actions todo-actions">
+      {readonly ? <span className="muted">{todo.done ? '当时已完成' : '当时未完成'} · 只读</span> : <>
       <button type="button" className="text-button" disabled={busy} onClick={onReply}><Icon name="chat"/>记录答复</button>
       <button type="button" className="text-button" disabled={busy} onClick={toggleDone}>
         {busy ? '正在保存…' : error ? '重试' : todo.done ? '重新打开' : '标记完成'}
-      </button>
+      </button></>}
+      {todo.source.kind === 'contract' && todo.versionId && <button type="button" className="text-button"
+        onClick={() => onContracts(todo.versionId, todo.source.id)}>查看合同出处<Icon name="arrow"/></button>}
     </div>
     {error && <p className="error-message" role="alert">{error}</p>}
   </li>;
@@ -319,8 +340,9 @@ export function FollowUpList(props: FollowUpProps) {
   return house ? <FollowUpPage key={house.id} {...props} house={house}/> : null;
 }
 
-function FollowUpPage({ data, house, onVisit, onStartRevisit, onRestore, onArchive, onChanged }: FollowUpProps & { house: House }) {
+function FollowUpPage({ data, house, onVisit, onStartRevisit, onRestore, onArchive, onChanged, initialTodoId, onContracts }: FollowUpProps & { house: House }) {
   const [replyTo, setReplyTo] = useState<string>();
+  useEffect(() => { if (initialTodoId) focusTodo(initialTodoId); }, [initialTodoId]);
   const editing = data.todos.find(todo => todo.id === replyTo);
   const todoBySource = new Map(data.todos.map(todo => [sourceKey(todo.source), todo]));
   const visits = data.visits.map((summary, index) => ({ summary, label: visitName(index) }));
@@ -328,8 +350,12 @@ function FollowUpPage({ data, house, onVisit, onStartRevisit, onRestore, onArchi
   const current = data.visits.find(({ visit }) => visit.id === house.visitId);
   const abandoned = house.stage === '已放弃';
   const ended = current?.visit.endedAt !== undefined;
-  const remaining = data.todos.filter(todo => !todo.done);
-  const completed = data.todos.filter(todo => todo.done);
+  const archived = (todo: FollowUp) => historicalTodo(todo, data.contracts[0]?.id);
+  const active = data.todos.filter(todo => !archived(todo));
+  const completed = active.filter(todo => todo.done);
+  const groups = [{ title: '未完成', todos: active.filter(todo => !todo.done) }, { title: '已完成', todos: completed }];
+  const historical = data.todos.filter(archived);
+  if (historical.length) groups.push({ title: '历史合同待办', todos: historical });
   const latestEnded = data.visits.filter(({ visit }) => visit.endedAt !== undefined).at(-1);
   function openHistory() {
     const details = document.getElementById('visit-history-' + latestEnded?.visit.id);
@@ -343,17 +369,19 @@ function FollowUpPage({ data, house, onVisit, onStartRevisit, onRestore, onArchi
       <h1>复看待办</h1></div>
       <div className="inline-actions">
         <button type="button" className="text-button" onClick={onArchive}><Icon name="back"/>返回房屋档案</button>
-        <button type="button" className="primary-button" onClick={abandoned ? onRestore : ended ? onStartRevisit : onVisit}>
+        <button type="button" className={house.stage === '谈判签约' ? 'primary-button' : 'text-button'}
+          onClick={() => onContracts()}><Icon name="contract"/>核对合同</button>
+        <button type="button" className={house.stage === '谈判签约' ? 'secondary-button' : 'primary-button'} onClick={abandoned ? onRestore : ended ? onStartRevisit : onVisit}>
           {abandoned ? '恢复此房' : ended ? '开始复看' : '返回现场'}<Icon name="arrow"/>
         </button>
       </div>
     </header>
     <div className="follow-up-layout">
-      <div>{[{ title: '未完成', todos: remaining }, { title: '已完成', todos: completed }].map(({ title, todos }) =>
+      <div>{groups.map(({ title, todos }) =>
         <section className="todo-group" aria-label={title} key={title}>
           <h2>{title}<span className="section-count">{todos.length}</span></h2>
-          {todos.length ? <ul>{todos.map(todo => <TodoRow key={todo.id} todo={todo} visitLabel={labels.get(todo.visitId) || '现场记录'}
-            onReply={() => setReplyTo(todo.id)} onChanged={onChanged}/>)}</ul> :
+          {todos.length ? <ul>{todos.map(todo => <TodoRow key={todo.id} todo={todo} visitLabel={todo.visitId ? labels.get(todo.visitId) : undefined} onContracts={onContracts}
+            readonly={archived(todo)} onReply={() => setReplyTo(todo.id)} onChanged={onChanged}/>)}</ul> :
             <div className="todo-empty"><p className="quiet-line">{title === '已完成' ? '还没有已完成的待办。' :
               completed.length ? '这套房的待办都已完成。' : '还没有选入待办。'}</p>
               {title === '未完成' && (latestEnded
@@ -368,6 +396,6 @@ function FollowUpPage({ data, house, onVisit, onStartRevisit, onRestore, onArchi
           todoBySource={todoBySource} onChanged={onChanged}/>)}
       </section>
     </div>
-    {editing && <ReplyForm key={editing.id} house={house} todo={editing} onChanged={onChanged} onClose={() => setReplyTo(undefined)}/>}
+    {editing && <ReplyForm key={editing.id} house={house} todo={editing} readonly={archived(editing)} onChanged={onChanged} onClose={() => setReplyTo(undefined)}/>}
   </>;
 }
