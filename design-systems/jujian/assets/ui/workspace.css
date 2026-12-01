@@ -4,6 +4,18 @@
   font-family: var(--font-body);
   font-variant-numeric: tabular-nums;
 }
+.house-layout .shell {
+  padding: 0 0 var(--space-3);
+}
+.house-layout .crumb {
+  min-width: 0;
+}
+.house-layout .crumb b {
+  overflow-wrap: anywhere;
+}
+.house-layout .room-type {
+  display: inline;
+}
 * {
   box-sizing: border-box;
 }

@@ -32,12 +32,12 @@ loadStyle('assets/ui/workspace.css');
 <body>
 <main class="shell">
   <div class="crumb-line"><div class="crumb"><i data-i="folder"></i><span>居住档案</span><span class="slash">/</span><b>桂花里 3 号楼 · 402</b></div><span class="offline"><i class="dot"></i>本地工作台</span></div>
-  <header class="mast"><div class="title-line"><h1>空间布置</h1><span class="room-type">28㎡ 一居</span></div><div class="save-actions"><button class="btn" id="restore" disabled><i data-i="restore"></i>恢复存档</button><button class="btn primary" id="save"><i data-i="save"></i>保存方案</button></div></header>
+  <header class="mast"><div class="title-line"><h1>空间布置</h1><span class="room-type">28㎡ 示意户型</span></div><div class="save-actions"><button class="btn" id="restore" disabled><i data-i="restore"></i>恢复存档</button><button class="btn primary" id="save"><i data-i="save"></i>保存方案</button></div></header>
   <div class="scheme-line"><span class="group-label">布局方案</span><div class="schemes" role="group" aria-label="布局方案"><button data-scheme="reading" aria-pressed="true"><svg class="mini-layout" viewBox="0 0 26 19" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 2h22v15H2z"/><path d="M4 4h6v8H4zm11 0h6v3h-6z" fill="currentColor" opacity=".58"/></svg>阅读窗边</button><button data-scheme="flow" aria-pressed="false"><svg class="mini-layout" viewBox="0 0 26 19" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 2h22v15H2z"/><path d="M4 10h9v5H4zm11-6h6v3h-6z" fill="currentColor" opacity=".58"/></svg>通畅动线</button></div><div class="comparison"><span class="group-label">布置对照</span><div class="pair" role="group" aria-label="布置对照"><button id="before" aria-pressed="false">布置前</button><button id="current" aria-pressed="true">当前</button></div></div></div>
   <div class="workspace">
     <section class="panel drawing-panel" aria-labelledby="canvas-title"><div class="panel-head"><div class="panel-heading"><h2 id="canvas-title" class="sr-only">空间画布</h2><div class="view-switch" role="group" aria-label="画布视图"><button id="view-plan" aria-pressed="true"><i data-i="plan"></i>2D 平面</button><button id="view-model" aria-pressed="false"><i data-i="cube"></i>3D 视图</button></div></div><div class="plan-tools"><button class="tool tool-toggle" id="dimensions" aria-pressed="true"><i data-i="ruler"></i>尺寸线</button><span class="divider"></span><button class="tool" id="undo" title="撤销上次摆放" aria-label="撤销上次摆放" disabled><i data-i="undo"></i></button><button class="tool" id="redo" title="重做摆放" aria-label="重做摆放" disabled><i data-i="redo"></i></button></div></div>
     <div id="before-notice" class="before-notice" hidden><span><i data-i="lock"></i>布置前 · 只读</span><button id="back-current">回到当前 <i data-i="right"></i></button></div>
-    <div class="drawing-area"><div class="viewport" id="viewport" tabindex="0" aria-label="家具平面图。点选物件后可用方向键移动，R 键旋转。"><svg id="plan" viewBox="0 0 860 492" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="桂花里 402 七米乘四米的户型示意，包含可选家具、固定厨卫和入户门">
+    <div class="drawing-area"><div class="viewport" id="viewport" tabindex="0" aria-label="家具平面图。点选物件后可用方向键移动，R 键旋转。"><svg id="plan" viewBox="0 0 860 492" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="七米乘四米的预设户型，包含可选家具、固定厨卫和入户门">
 <defs>
  <pattern id="floor" width="164" height="42" patternUnits="userSpaceOnUse"><rect width="164" height="42" fill="#f2ebdc"/><path d="M0 .5h164M0 21.5h164M48 0v21M130 21v21" fill="none" stroke="#d7d0bf" stroke-width=".8"/><path d="M3 7q22 1 38-1m15 9q35-3 78 0m-104 12q46 2 74 0m37 6h19" fill="none" stroke="#e5ddcb" stroke-width=".8"/></pattern>
  <pattern id="tile" width="23" height="23" patternUnits="userSpaceOnUse"><rect width="23" height="23" fill="#e7e9df"/><path d="M0 23V0h23" fill="none" stroke="#bec5b5" stroke-width="1"/></pattern>
@@ -73,7 +73,7 @@ loadStyle('assets/ui/workspace.css');
   <g id="model-faces"></g><g id="model-dims" aria-hidden="true"></g><g id="model-labels"></g>
 </svg></div></div>
 <div class="canvas-foot"><div class="legend"><span><i class="sw selected"></i>已选中</span><span><i data-i="lock"></i>固定设施</span></div><div class="orbit-tools" id="orbit-tools" hidden><button id="orbit-left" aria-label="向左旋转视角 30 度" title="向左转 30°"><i data-i="orbitLeft"></i></button><button id="orbit-reset" title="复位视角" aria-label="复位视角">复位</button><button id="orbit-right" aria-label="向右旋转视角 30 度" title="向右转 30°"><i data-i="orbitRight"></i></button></div><div class="zoom" role="group" aria-label="查看比例"><button id="zoom-out" class="tool" aria-label="缩小画布" title="缩小" disabled><i data-i="minus"></i></button><button id="zoom-reset" class="zoom-val tool" aria-label="恢复适屏比例" title="恢复适屏比例">100%</button><button id="zoom-in" class="tool" aria-label="放大画布" title="放大"><i data-i="plus"></i></button></div></div>
-<p class="drawing-note"><i data-i="info"></i><span>示意户型 7 m × 4 m · 28㎡，尺寸未经实测。</span></p>
+<p class="drawing-note"><i data-i="info"></i><span>预设户型 7 m × 4 m · 28㎡，尺寸未经实测。</span></p>
 </section>
 <aside class="panel inspector" aria-labelledby="inspector-title"><div class="inspector-title"><h2 id="inspector-title">物件属性</h2><span class="sel-state" id="object-status"></span></div><div class="spec-content">
 <div id="preview" class="preview" aria-hidden="true"></div><div class="name-block"><h3 id="object-name">写字桌</h3><p id="material"></p></div>
@@ -86,7 +86,7 @@ loadStyle('assets/ui/workspace.css');
 <dialog id="restore-dialog" aria-labelledby="restore-title"><h2 id="restore-title">恢复本机存档？</h2><p id="restore-message"></p><div class="restore-actions"><button class="btn" id="cancel-restore">取消</button><button class="btn primary" id="confirm-restore">恢复此方案</button></div></dialog>
 <div class="feedback-live" id="toast" role="status" aria-live="polite"></div>
 <script>
-for (const path of ['assets/furniture/studies.js', 'assets/ui/workspace.js']) {
+for (const path of ['assets/ui/workspace-demo.js', 'assets/furniture/studies.js', 'assets/ui/workspace.js']) {
   const script = document.createElement('script');
   script.async = false;
   script.src = packageFile(path);

@@ -49,7 +49,7 @@ test('确认显示全房历史数量；同时删除两次后，底层各表只�
   const { houseId, snapshot, ...counts } = preview;
   assert.equal(houseId, 'a');
   assert.equal(typeof snapshot, 'string');
-  assert.deepEqual(counts, { visits: 2, checks: 8, findings: 1, photos: 1, contracts: 2, segments: 3, analyses: 1, contractItems: 1, todos: 2 });
+  assert.deepEqual(counts, { visits: 2, checks: 8, findings: 1, photos: 1, contracts: 2, segments: 3, analyses: 1, contractItems: 1, todos: 2, rentalPlans: 0, layouts: 0 });
   await store.selectHouse('a');
   await Promise.all([store.deleteHouse('a', preview), store.deleteHouse('a', preview)]);
   assert.deepEqual(await store.listDeletedHouseIds(), ['a']);

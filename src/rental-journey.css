@@ -1,0 +1,47 @@
+.rental-journey { min-width: 0; margin-bottom: var(--space-8) }
+.journey-head,.journey-task-heading,.journey-total { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3) }
+.journey-head { margin-bottom: var(--space-2) }
+.journey-head h1 { font: var(--weight-display) var(--text-title-line-fluid)/var(--leading-tight) var(--font-display) }
+.journey-task-heading h3 { font-size: var(--text-section); font-weight: var(--weight-heading) }
+.journey-switch,.journey-archive { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target-action); color: var(--accent); font-size: var(--text-sm) }
+.journey-switch::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent) }
+.journey-switch .icon,.journey-archive .icon { width: 15px; height: 15px }
+.journey-card { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,.94fr); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface) }
+.journey-info { padding: var(--space-5) var(--space-6) var(--space-6); align-self: center }
+.journey-info h2 { margin: 0 0 var(--space-2); font-size: var(--text-plan-info-fluid); letter-spacing: var(--tracking-metric) }
+.journey-archive { padding: 0; color: var(--muted) }
+.journey-budget-summary { margin-top: var(--space-3); font-size: var(--text-sm); color: var(--muted) }
+.journey-budget-summary strong { display: block; color: var(--accent); font: var(--weight-price) var(--text-budget)/var(--leading-tight) var(--font-number) }
+.journey-art { display: grid; place-items: center; overflow: hidden; background: var(--surface-sage); min-height: 160px }
+.journey-art img { width: min(72%, 230px); max-height: 180px }
+.journey-action { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-3); background: var(--accent); color: var(--accent-on); padding: var(--space-4) var(--space-6) }
+.journey-action span,.journey-cta { display: inline-flex; align-items: center; gap: var(--space-2) }
+.journey-action span { font-size: var(--text-caption); color: var(--surface-sage) }
+.journey-action span .icon { width: 16px; height: 16px }
+.journey-action strong { display: block; font-size: var(--text-lg) }
+.journey-cta { justify-content: space-between; padding: var(--space-2) var(--space-4); min-height: var(--target-action); min-width: 136px; border-radius: var(--radius-control); background: var(--surface); color: var(--accent); font-weight: var(--weight-semibold); font-size: var(--text-label) }
+.journey-cta:hover { background: var(--surface-sage) }
+.journey-guide { margin-bottom: var(--space-3) }
+.journey-choices,.journey-tasks { border-top: 1px solid var(--border) }
+.journey-choice,.journey-tasks label { display: flex; width: 100%; align-items: center; gap: var(--space-3); min-height: 52px; padding: var(--space-2); border-bottom: 1px solid var(--border) }
+.journey-choice { justify-content: space-between }
+.journey-choice:hover:not(:disabled),.journey-choice[aria-pressed=true] { background: var(--surface-sage); color: var(--accent) }
+.journey-choice strong,.journey-choice small { display: block }
+.journey-choice small,.journey-task-heading span { color: var(--muted); font-size: var(--text-caption) }
+.journey-tasks input { width: 18px; height: 18px; flex: none }
+.journey-task-heading { margin: var(--space-4) 0 var(--space-3) }
+.journey-budget { display: grid; gap: var(--space-3) }
+.journey-budget button { justify-self: end }
+.journey-amounts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-2) }
+.journey-total { padding-block: var(--space-2); border-bottom: 1px solid var(--border) }
+.journey-total strong { color: var(--accent); font-size: var(--text-budget); font-variant-numeric: tabular-nums }
+.journey-feedback { margin-top: var(--space-3) }
+@media (max-width: 600px) {
+  .journey-info { padding: var(--space-3) var(--space-4) var(--space-4) }
+  .journey-art { min-height: 125px }
+  .journey-action { padding: var(--space-3) var(--space-4) }
+  .journey-action strong { font-size: var(--text-base) }
+  .journey-cta { min-width: auto; padding-inline: var(--space-3) }
+  .journey-amounts { grid-template-columns: 1fr }
+  .journey-amounts label { grid-template-columns: minmax(0,1fr) minmax(85px,.8fr); align-items: center }
+}

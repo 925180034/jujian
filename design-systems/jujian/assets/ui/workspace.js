@@ -44,9 +44,7 @@ const placements = {
  desk:'<g stroke="#8a8871" stroke-width="1.35"><rect x="42" y="32" width="36" height="25" rx="6" fill="#aeb6a3"/><rect x="42" y="51" width="36" height="8" rx="3" fill="#c3c9b6"/><rect x="1" y="1" width="118" height="45" rx="2.5" fill="url(#oak)"/><path d="M4 42h112" stroke="#c1ad8d"/><g transform="translate(33 12) rotate(-8)"><rect x="0" y="0" width="22" height="20" rx="1" fill="#f9f4e5"/><path d="M10 1v18m3-14h6m-6 4h6" stroke="#c0b9a4" stroke-width=".8"/></g><rect x="69" y="10" width="28" height="16" rx="1.5" fill="#dbe0d5"/><path d="m68 27-3 4h35l-2-4z" fill="#c6cdc2"/><circle cx="60" cy="30" r="3" fill="#f1ead7"/></g><use href="#plant" transform="translate(15 15) scale(.78)"/>',
  table:'<g stroke="#8a846e" stroke-width="1.5"><rect x="30" y="2" width="40" height="27" rx="7" fill="#c3b29a"/><rect x="31" y="2" width="38" height="6" rx="2" fill="#d8c6a4"/><rect x="30" y="91" width="40" height="27" rx="7" fill="#c3b29a"/><rect x="31" y="112" width="38" height="6" rx="2" fill="#d8c6a4"/><circle cx="50" cy="60" r="44" fill="url(#oak)"/><circle cx="50" cy="60" r="41" fill="none" stroke="#c5b290" stroke-width="1"/><circle cx="48" cy="57" r="13" fill="#dfd2bc"/><circle cx="48" cy="57" r="8" fill="#cac0a9"/><circle cx="44" cy="54" r="4" fill="#b18668" stroke="none"/><circle cx="51" cy="58" r="4.5" fill="#9ba384" stroke="none"/></g>'
 };
-// A static axonometric material study for the inspector and the inventory.
-const prefix='jujian.modern-archive.space.402.v1';
-const storageKey=id=>prefix+'.'+id;
+const layoutStorage=window.roomLayoutStorage;
 const steps={left:[-10,0],up:[0,-10],down:[0,10],right:[10,0]};
 const shellGeometry={w:700,h:400,wallHeight:255,wall:8};
 const fixtures={
@@ -87,18 +85,20 @@ function valid(record){
  const good=ids.every(id=>{const p=all[id];return p&&Number.isInteger(p.x)&&Number.isInteger(p.y)&&[0,90,180,270].includes(p.r);});
  return good&&ids.every(id=>!conflict(id,all[id],all));
 }
-function readRecord(id){try{const rec=JSON.parse(localStorage.getItem(storageKey(id)));return valid(rec)?rec:null;}catch{return null;}}
 function same(a,b){return ids.every(id=>['x','y','r'].every(k=>a[id][k]===b[id][k]));}
 const sessions={};let active=initialScheme,selected='desk',zoom=1,showDims=true,drag=null,restoreRecord=null,noticeTimer;
 for(const key of Object.keys(schemes)){
- const saved=readRecord(key);
- sessions[key]={saved,positions:clone(saved?saved.positions:schemes[key].positions),undo:[],redo:[]};
+ const stored=layoutStorage.roomLayouts?.[key], saved=valid(stored)?stored:null;
+ sessions[key]={saved,positions:clone(saved?saved.positions:schemes[key].positions),undo:[],redo:[],pending:false,conflict:false,error:'',retry:null};
 }
-try{const last=localStorage.getItem(prefix+'.last');if(schemes[last]&&sessions[last]?.saved)active=last;}catch{}
+if(sessions[layoutStorage.lastRoomLayout]?.saved)active=layoutStorage.lastRoomLayout;
 const session=()=>sessions[active];
 const stamp=t=>new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
 const dateStamp=t=>new Date(t).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})+' '+stamp(t);
-function notify(text){const n=$('toast');n.textContent=text;n.classList.add('show');clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>n.classList.remove('show'),2300);}
+function notify(text){
+ if(window.roomLayoutFeedback){window.roomLayoutFeedback.notify(text);return;}
+ const n=$('toast');n.textContent=text;n.classList.add('show');clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>n.classList.remove('show'),2300);
+}
 function feedback(msg='',blocked=false){
  const fixed=Boolean(fixtures[selected]);
  if(!msg){msg=beforeMode?'布置前为只读，可切回当前继续编辑。':fixed?'固定设施，位置与朝向不可更改。':view3d?'拖动画布转动视角。':'拖动家具，或用方向键微调。';}
@@ -107,13 +107,16 @@ function feedback(msg='',blocked=false){
 }
 function updateStored(){
  const s=session(),clean=s.saved&&same(s.positions,s.saved.positions);
- $('save').disabled=beforeMode;
+ $('save').disabled=beforeMode||s.pending||s.conflict;
  const original=same(s.positions,schemes[active].positions);
- const text=clean?'已存至本机 · '+stamp(s.saved.time):s.saved||!original?'有未保存的更改':'方案尚未存档';
- $('save-state').dataset.saved=String(Boolean(clean));
- $('save-state').innerHTML=icon(clean?'archive':'clock')+'<span>'+text+'</span>';
- $('restore').disabled=beforeMode||!s.saved||Boolean(clean);
- $('restore').title=!s.saved?'保存方案后可恢复本机存档':clean?'当前布局与本机存档一致':'恢复当前方案的本机存档';
+ let text=clean?'已存至本机 · '+stamp(s.saved.time):s.saved||!original?'有未保存的更改':'方案尚未存档';
+ if(s.error)text=s.error;
+ if(s.conflict)text='另一页面已保存新版。当前摆放已保留，可恢复最新存档。';
+ if(s.pending)text='正在保存方案…';
+ $('save-state').dataset.saved=String(Boolean(clean&&!s.conflict&&!s.error));
+ $('save-state').innerHTML=icon(clean&&!s.conflict?'archive':'clock')+'<span>'+text+'</span>';
+ $('restore').disabled=beforeMode||s.pending||(!s.conflict&&(!s.saved||Boolean(clean)));
+ $('restore').title=s.conflict?'查看最新存档并选择是否恢复':!s.saved?'保存方案后可恢复本机存档':clean?'当前布局与本机存档一致':'恢复当前方案的本机存档';
  $('undo').disabled=beforeMode||!s.undo.length;$('redo').disabled=beforeMode||!s.redo.length;
 }
 function orientation(r,w,h){return r===90?'translate('+h+' 0) rotate(90)':r===180?'translate('+w+' '+h+') rotate(180)':r===270?'translate(0 '+w+') rotate(270)':'';}
@@ -217,23 +220,53 @@ function setZoom(next){
  $('zoom-reset').textContent=Math.round(zoom*100)+'%';$('zoom-in').disabled=zoom>=2;$('zoom-out').disabled=zoom<=1;
  if(zoom===1)$('viewport').scrollTo(0,0);
 }
-function save(){
- if(beforeMode)return;
- const record={version:1,time:Date.now(),positions:clone(session().positions)};
- try{localStorage.setItem(storageKey(active),JSON.stringify(record));}
- catch{notify('保存失败：浏览器未允许本地存储或空间已满。');$('save-state').textContent='未保存 · 本地存储不可用';return;}
- session().saved=record;try{localStorage.setItem(prefix+'.last',active);}catch{}
- updateStored();notify('「'+schemes[active].name+'」已保存至本机');
- if(window.parent!==window)window.parent.postMessage({type:'jujian:space-saved',name:schemes[active].name},'*');
+async function save(){
+ const key=active,s=sessions[key];
+ if(beforeMode||s.pending||s.conflict)return;
+ const expected=s.saved?.time??null;
+ const record=s.retry&&same(s.retry.positions,s.positions)?s.retry:{
+  version:1,time:Math.max(Date.now(),(expected??0)+1),positions:clone(s.positions)
+ };
+ s.retry=record;s.pending=true;s.error='';updateStored();
+ try{
+  await layoutStorage.save(key,record,expected);
+  s.saved=record;s.retry=null;
+  notify('「'+schemes[key].name+'」已保存至本机');
+ }catch(error){
+  s.conflict=error?.name==='ConflictError';
+  s.error='保存失败，当前摆放已保留，可再次保存。';
+  notify(s.conflict?'另一页面已保存新版，请查看最新存档。':s.error);
+ }finally{
+  s.pending=false;updateStored();
+ }
 }
-function openRestore(){
- if(beforeMode)return;
- const saved=readRecord(active);session().saved=saved;updateStored();
- if(!saved){notify('当前方案没有可用的本机存档。');return;}
- if(same(saved.positions,session().positions)){notify('当前布局已与存档一致。');return;}
- restoreRecord={key:active,saved};
- $('restore-message').textContent='将「'+schemes[active].name+'」恢复到 '+dateStamp(saved.time)+' 的摆放位置。恢复后可用撤销返回当前布局。';
+async function openRestore(){
+ if(beforeMode||session().pending)return;
+ const key=active,s=sessions[key];
+ let saved;
+ try{saved=await layoutStorage.read(key);}
+ catch{notify('读取存档失败，当前摆放已保留，请重试。');return;}
+ if(key!==active||s.pending||beforeMode||restoreRecord)return;
+ if(!valid(saved)){notify('当前方案没有可用的本机存档。');return;}
+ if(same(saved.positions,s.positions)){s.saved=saved;s.conflict=false;s.error='';s.retry=null;updateStored();notify('当前布局已与存档一致。');return;}
+ restoreRecord={key,saved};
+ const message='将「'+schemes[key].name+'」恢复到 '+dateStamp(saved.time)+' 的摆放位置。恢复后可用撤销返回当前布局。';
+ if(window.roomLayoutFeedback){
+  if(await window.roomLayoutFeedback.confirmRestore(message))applyRestore();
+  finishRestore();
+  return;
+ }
+ $('restore-message').textContent=message;
  $('restore-dialog').showModal();$('cancel-restore').focus();
+}
+function applyRestore(){
+ if(!restoreRecord||restoreRecord.key!==active)return;
+ const s=session();s.saved=restoreRecord.saved;s.conflict=false;s.error='';s.retry=null;
+ commit(s.saved.positions);updateStored();feedback('已恢复存档中的家具位置。');notify('已恢复「'+schemes[active].name+'」');
+}
+function finishRestore(){
+ restoreRecord=null;
+ ($('restore').disabled?$('save'):$('restore')).focus({preventScroll:true});
 }
 const plan=$('plan'),room=$('room');
 // Project the same centimetre coordinates used by the 2D collision model.
@@ -617,7 +650,7 @@ document.addEventListener('click',e=>{
  const button=e.target.closest('button');if(!button||button.disabled)return;
  if(button.dataset.scheme){
   if(beforeMode)return;
-  if(drag)finishDrag(null,true);active=button.dataset.scheme;session().saved=readRecord(active);feedback();refresh();setZoom(1);return;
+  if(drag)finishDrag(null,true);active=button.dataset.scheme;feedback();refresh();setZoom(1);return;
  }
  if(button.dataset.select){select(button.dataset.select);document.querySelector('[data-select="'+selected+'"]').focus({preventScroll:true});return;}
  if(button.dataset.move){move(button.dataset.move);return;}
@@ -637,11 +670,11 @@ document.addEventListener('click',e=>{
  case 'save':save();break;case 'restore':openRestore();break;
  case 'cancel-restore':$('restore-dialog').close();break;
  case 'confirm-restore':
-   if(restoreRecord&&restoreRecord.key===active){commit(restoreRecord.saved.positions);feedback('已恢复存档中的家具位置。');notify('已恢复「'+schemes[active].name+'」');}
+   applyRestore();
    $('restore-dialog').close();break;
  }
 });
-$('restore-dialog').addEventListener('close',()=>{restoreRecord=null;($('restore').disabled?$('save'):$('restore')).focus({preventScroll:true});});
+$('restore-dialog').addEventListener('close',finishRestore);
 document.addEventListener('keydown',e=>{
  if($('restore-dialog').open||drag||e.altKey||e.metaKey||e.ctrlKey)return;
  const obj=e.target.closest('[data-object],[data-pick3]');
@@ -651,6 +684,18 @@ document.addEventListener('keydown',e=>{
  if(e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
  e.preventDefault();if(dir)move(dir);else rotate();if(obj)focusPiece(selected);
 });
-window.addEventListener('storage',e=>{if(e.key===null||e.key===storageKey(active)){session().saved=readRecord(active);updateStored();}});
+window.refreshRoomLayouts=layouts=>{
+ for(const key of Object.keys(schemes)){
+  const s=sessions[key],latest=layouts?.[key];
+  if(!valid(latest)||s.pending||latest.time<=(s.saved?.time??0))continue;
+  if(!same(s.positions,s.saved?.positions??schemes[key].positions)||(key===active&&(drag||restoreRecord))){
+   s.conflict=true;
+  }else{
+   s.saved=latest;s.positions=clone(latest.positions);
+   s.undo=[];s.redo=[];s.conflict=false;s.retry=null;s.error='';
+  }
+  if(key===active)refresh();
+ }
+};
 matchMedia('(max-width:600px)').addEventListener('change',()=>{if(drag)finishDrag(null,true);drawPlan();});
 fitPlanGeometry();bindOrbit();updateModes();feedback();refresh();

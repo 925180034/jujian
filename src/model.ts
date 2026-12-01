@@ -1,5 +1,6 @@
 import type { SavedAnalysis } from './analysis-model.ts';
 import type { ContractItem, ContractReply, ContractVersion } from './contract-model.ts';
+import type { RentalPhase } from './rental-journey.ts';
 
 export const checklist = [
   ['用水与渗漏', '打开水龙头，看看水槽下方和墙角。'],
@@ -15,12 +16,24 @@ export type HouseStage = '看房中' | '待复看' | '谈判签约' | '已放弃
 export const decisionStages: Record<Decision, HouseStage> = {
   安排复看: '待复看', 继续谈: '谈判签约', 放弃此房: '已放弃',
 };
+export type LayoutScheme = 'reading' | 'flow';
+export interface RoomLayout {
+  version: 1;
+  time: number;
+  positions: Record<string, { x: number; y: number; r: number }>;
+}
+export interface RentalBudget { rent: number; deposit: number; extras: number }
 export interface House {
   id: string;
   name: string;
   visitId: string;
   createdAt: number;
   stage?: HouseStage;
+  rentalPhase?: RentalPhase;
+  rentalTasks?: Record<string, boolean>;
+  rentalBudget?: RentalBudget;
+  roomLayouts?: Partial<Record<LayoutScheme, RoomLayout>>;
+  lastRoomLayout?: LayoutScheme;
 }
 export interface Check {
   id: string;

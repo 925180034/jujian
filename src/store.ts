@@ -1,13 +1,14 @@
 import type { AnalysisSources, AnalysisResult, SavedAnalysis } from './analysis-model.ts';
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb';
 import { newId } from './drafts.ts';
+import { isRentalTask, phaseLabels, phaseOf, type RentalPhase } from './rental-journey.ts';
 import {
   attentionLevels, comparisons, contractCategories, evidenceKinds,
   type ContractEvidenceContext, type ContractInput, type ContractItem, type ContractItemDraft, type ContractVersion, type Quote, type Verification,
 } from './contract-model.ts';
 import {
   checklist, decisionStages, type Check, type CheckState, type Decision, type Finding, type FindingInput,
-  type FollowUp, type House, type SelectedSource, type SourceRef, type Visit, type ViewState,
+  type FollowUp, type House, type LayoutScheme, type RentalBudget, type RoomLayout, type SelectedSource, type SourceRef, type Visit, type ViewState,
 } from './model.ts';
 
 interface Location {
@@ -192,6 +193,8 @@ export interface HouseDeletionSummary {
   analyses: number;
   contractItems: number;
   todos: number;
+  rentalPlans: number;
+  layouts: number;
 }
 
 async function readDeletionScope<M extends Mode>(tx: Transaction<M>, houseId: string) {
@@ -220,12 +223,15 @@ async function readDeletionScope<M extends Mode>(tx: Transaction<M>, houseId: st
     checks.map(c => [c.id, c.revision]), findings.map(f => [f.id, f.revision]),
     contractItems.map(i => [i.id, i.revision, i.replies?.length ?? 0]), todos.map(t => [t.id, t.revision]),
     analyses.map(a => [a.versionId, a.requestId, a.attemptId, a.status, a.updatedAt, a.accepted.length]),
+    house.rentalPhase, house.rentalTasks, house.rentalBudget, house.roomLayouts, house.lastRoomLayout,
   ]);
   const summary: HouseDeletionSummary = {
     houseId, snapshot, visits: visits.length, checks: checks.length, findings: findings.length,
     photos: findings.filter(f => f.photo).length, contracts: contracts.length,
     segments: contracts.reduce((total, version) => total + version.segments.length, 0),
     analyses: analyses.length, contractItems: contractItems.length, todos: todos.length,
+    rentalPlans: house.rentalPhase || house.rentalBudget || Object.keys(house.rentalTasks ?? {}).length ? 1 : 0,
+    layouts: Object.keys(house.roomLayouts ?? {}).length,
   };
   return { summary, keys };
 }
@@ -296,6 +302,81 @@ export async function selectHouse(houseId: string, checkId?: string): Promise<vo
     const id = checkId ?? await rememberedCheck(tx, house, checks);
     if (!checks.some(check => check.id === id) || !id) throw scopeError();
     await remember(tx, houseId, house.visitId, id);
+  });
+}
+
+export async function loadRoomLayoutHouse(houseId: string): Promise<House> {
+  return transact('readonly', async tx => {
+    const house = await tx.objectStore('houses').get(houseId);
+    if (!house) throw scopeError();
+    return house;
+  });
+}
+
+function updateRentalPlan(houseId: string, change: (house: House) => Partial<House> | undefined): Promise<void> {
+  return transact('readwrite', async tx => {
+    const houses = tx.objectStore('houses');
+    const house = await houses.get(houseId);
+    if (!house) throw scopeError();
+    const patch = change(house);
+    if (patch) await houses.put({ ...house, ...patch });
+  });
+}
+
+export function setRentalPhase(houseId: string, next: RentalPhase, expected: RentalPhase) {
+  return updateRentalPlan(houseId, house => {
+    if (!Object.hasOwn(phaseLabels, next)) throw new Error('请选择租房阶段。');
+    if (house.stage === '已放弃') throw conflictError();
+    const current = phaseOf(house);
+    if (current === next) return;
+    if (current !== expected) throw conflictError();
+    return { rentalPhase: next };
+  });
+}
+
+export function setRentalTask(houseId: string, phase: RentalPhase, taskId: string, done: boolean) {
+  return updateRentalPlan(houseId, house => {
+    if (house.stage === '已放弃' || phaseOf(house) !== phase) throw conflictError();
+    if (!isRentalTask(phase, taskId) || typeof done !== 'boolean') throw scopeError();
+    const key = phase + '/' + taskId;
+    const tasks = { ...house.rentalTasks };
+    if (Boolean(tasks[key]) === done) return;
+    if (done) tasks[key] = true;
+    else delete tasks[key];
+    return { rentalTasks: tasks };
+  });
+}
+
+function sameBudget(a?: RentalBudget, b?: RentalBudget) {
+  return a?.rent === b?.rent && a?.deposit === b?.deposit && a?.extras === b?.extras;
+}
+
+export function setRentalBudget(houseId: string, budget: RentalBudget, expected: RentalBudget | undefined) {
+  return updateRentalPlan(houseId, house => {
+    const { rent, deposit, extras } = budget;
+    if (house.stage === '已放弃' || phaseOf(house) !== 'prepare') throw conflictError();
+    if (![rent, deposit, extras].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 9999999)) throw new Error('请输入有效的预算金额。');
+    if (sameBudget(house.rentalBudget, budget)) return;
+    if (!sameBudget(house.rentalBudget, expected)) throw conflictError();
+    return { rentalBudget: { rent, deposit, extras } };
+  });
+}
+
+export function saveRoomLayout(houseId: string, scheme: LayoutScheme, record: RoomLayout, expectedTime: number | null) {
+  return updateRentalPlan(houseId, house => {
+    const ids = ['bed', 'wardrobe', 'desk', 'table'];
+    if (!['reading', 'flow'].includes(scheme) || record.version !== 1 || !Number.isSafeInteger(record.time) ||
+        !record.positions || Object.keys(record.positions).length !== ids.length || !ids.every(id => {
+          const p = record.positions[id];
+          return p && Number.isInteger(p.x) && Number.isInteger(p.y) && [0, 90, 180, 270].includes(p.r);
+        })) throw new Error('布置方案数据无效。');
+    const before = house.roomLayouts?.[scheme];
+    if (record.time === before?.time && ids.every(id => {
+      const a = before.positions[id], b = record.positions[id];
+      return a.x === b.x && a.y === b.y && a.r === b.r;
+    })) return;
+    if ((before?.time ?? null) !== expectedTime || record.time <= (expectedTime ?? 0)) throw conflictError();
+    return { roomLayouts: { ...house.roomLayouts, [scheme]: record }, lastRoomLayout: scheme };
   });
 }
 export async function addCheck(houseId: string, visitId: string, id: string, title: string): Promise<void> {
