@@ -36,6 +36,10 @@
 .journey-total { padding-block: var(--space-2); border-bottom: 1px solid var(--border) }
 .journey-total strong { color: var(--accent); font-size: var(--text-budget); font-variant-numeric: tabular-nums }
 .journey-feedback { margin-top: var(--space-3) }
+.journey-handover { margin-top: var(--space-5) }
+.journey-handover p, .journey-handover small { color: var(--muted); font-size: var(--text-sm) }
+.journey-handover p { margin-block: var(--space-2) }
+.journey-handover strong, .journey-handover small { display: block; overflow-wrap: anywhere }
 @media (max-width: 600px) {
   .journey-info { padding: var(--space-3) var(--space-4) var(--space-4) }
   .journey-art { min-height: 125px }

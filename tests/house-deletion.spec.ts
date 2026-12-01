@@ -24,6 +24,8 @@ async function record(page: Page, body: string, photo = false) {
 }
 
 async function preview(page: Page, name: string) {
+  const menu = house(page, name).locator('.archive-more');
+  if (await menu.getAttribute('open') === null) await menu.locator('summary').click();
   await button(house(page, name), '删除此房').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading')).toContainText(name);

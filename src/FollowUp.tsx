@@ -2,7 +2,9 @@ import { storagePrefix } from './storage-context.ts';
 import { isHouseDeleted } from './house-cleanup';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Dialog, Icon, LocalPhoto, newId } from './Editor';
-import { addFollowUp, appendReply, finishVisit, setTodoDone } from './store';
+import { addFollowUp, appendReply, finishVisit, setRevisitAppointment, setTodoDone } from './store';
+import { appointmentLabel, isOccupancyPhase, phaseOf, stageOf } from './rental-journey';
+import { useContractWrite } from './ContractForms';
 import { historicalTodo } from './contract-model';
 import type { Decision, FollowUp, House, SelectedSource, SourceRef, ViewState, VisitSummary } from './model';
 import './follow-up.css';
@@ -31,10 +33,10 @@ function sourceGroups({ checks, findings }: Pick<VisitSummary, 'checks' | 'findi
     source: { kind: 'check', id: check.id }, revision: check.revision, text: check.title, detail: check.status, hint: check.hint,
   }));
   return [
-    { title: '现场观察', rows: notes('现场观察'), empty: '本次没有记录现场观察。' },
-    { title: '对方承诺', rows: notes('对方承诺'), empty: '本次没有记下对方承诺。' },
-    { title: '未查与待复看', rows: items(false), empty: '本次检查项均已检查。' },
-    { title: '已检查', rows: items(true), empty: '' },
+    { title: '现场观察', rows: notes('现场观察') },
+    { title: '对方承诺', rows: notes('对方承诺') },
+    { title: '未查与待复看', rows: items(false) },
+    { title: '已检查', rows: items(true) },
   ];
 }
 
@@ -102,6 +104,8 @@ function DepartureForm({ data, house, onBack, onFinished, onConflict }: Departur
   const [selected, setSelected] = useState<SelectedSource[]>([]);
   const [reviewAgain, setReviewAgain] = useState(false);
   const [decision, setDecision] = useState<Decision>();
+  const [revisitAt, setRevisitAt] = useState('');
+  const [expectedStage] = useState(() => stageOf(house));
   const { busy, written, error, save } = useLocalSave(onConflict);
   const locked = busy || written;
   const groups = sourceGroups(data);
@@ -126,7 +130,8 @@ function DepartureForm({ data, house, onBack, onFinished, onConflict }: Departur
       setReviewAgain(true);
       return;
     }
-    if (decision) void save(() => finishVisit(house.id, house.visitId, decision, additions), onFinished);
+    if (decision) void save(() => finishVisit(house.id, house.visitId, decision, additions,
+      decision === '安排复看' && revisitAt ? revisitAt : undefined, expectedStage), onFinished);
   }
   function choices(rows: SourceLine[]) {
     return <ul className="review-options">{rows.map(row => {
@@ -150,9 +155,9 @@ function DepartureForm({ data, house, onBack, onFinished, onConflict }: Departur
     </header>
     <div className="review-layout">
       <div className="review-groups">
-        {groups.slice(0, 3).map(group => <section className="review-group" key={group.title} aria-label={group.title}>
+        {groups.slice(0, 3).filter(group => group.rows.length).map(group => <section className="review-group" key={group.title} aria-label={group.title}>
           <h2>{group.title}<span className="section-count">{group.rows.length}</span></h2>
-          {group.rows.length ? choices(group.rows) : <p className="quiet-line">{group.empty}</p>}
+          {choices(group.rows)}
         </section>)}
         {groups[3].rows.length > 0 && <details className="checked-sources">
           <summary>已检查的项目（{groups[3].rows.length}）</summary>{choices(groups[3].rows)}
@@ -164,6 +169,9 @@ function DepartureForm({ data, house, onBack, onFinished, onConflict }: Departur
             <input type="radio" name="departure-decision" required checked={decision === item} onChange={() => setDecision(item)}/>{item}
           </label>)}
         </fieldset>
+        {decision === '安排复看' && <label className="field">复看时间（选填）
+          <input type="datetime-local" value={revisitAt} disabled={locked} onChange={event => setRevisitAt(event.target.value)}/>
+        </label>}
         {decision === '放弃此房' && <p className="muted">记录将保留在房屋档案的「已放弃」分组，可随时恢复。</p>}
         <div className="decision-save">
           <p className="muted">本次选入待办 {additions.length} 项</p>
@@ -329,6 +337,7 @@ function VisitHistory({ summary, label, todoBySource, onChanged }: {
   return <details className="history-visit" id={'visit-history-' + summary.visit.id} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><span><strong>{label}</strong><small>{dateFormat.format(summary.visit.createdAt)} · {summary.visit.decision || '进行中'}</small></span></summary>
     {open && <div className="history-content">
+      {summary.visit.revisitAt && <p className="source-detail">离场时约定复看 · <time dateTime={summary.visit.revisitAt}>{appointmentLabel(summary.visit.revisitAt)}</time></p>}
       {summary.visit.endedAt === undefined && <p className="quiet-line">本次仍在看房，离场回顾时可勾选待办。</p>}
       {sourceGroups(summary).filter(group => group.rows.length > 0).map(group =>
       <section key={group.title}><h3>{group.title}</h3><ul>{group.rows.map(row => <HistoricalSource key={sourceKey(row.source)}
@@ -342,15 +351,37 @@ export function FollowUpList(props: FollowUpProps) {
   return house ? <FollowUpPage key={house.id} {...props} house={house}/> : null;
 }
 
+function AppointmentForm({ house, onChanged, onClose }: { house: House; onChanged: () => Promise<void>; onClose: () => void }) {
+  const [original] = useState(house.revisitAt);
+  const [value, setValue] = useState(house.revisitAt ?? '');
+  const { busy, committed, error, run } = useContractWrite(onChanged);
+  const changed = original !== house.revisitAt;
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void run(() => setRevisitAppointment(house.id, house.visitId, value || undefined, house.revisitAt), onClose);
+  }
+  return <Dialog title="复看预约" context={house.name} onClose={onClose} busy={busy}>
+    <form onSubmit={submit}><label className="field">复看时间（选填）
+      <input type="datetime-local" value={value} disabled={busy || committed} onChange={event => setValue(event.target.value)}/>
+    </label>
+    {changed && <p className="muted" role="status">本机预约已更新为{house.revisitAt ? appointmentLabel(house.revisitAt) : '尚未约定'}。请核对后保存。</p>}
+    {error && <p className="error-message" role="alert">{error}</p>}
+    <button type="submit" className="primary-button" disabled={busy}>{committed ? '重试读取' : changed ? '确认使用填写的时间' : '保存复看时间'}</button>
+    </form>
+  </Dialog>;
+}
+
 function FollowUpPage({ data, house, onVisit, onStartRevisit, onRestore, onArchive, onChanged, initialTodoId, onContracts }: FollowUpProps & { house: House }) {
   const [replyTo, setReplyTo] = useState<string>();
+  const [scheduling, setScheduling] = useState(false);
   useEffect(() => { if (initialTodoId) focusTodo(initialTodoId); }, [initialTodoId]);
   const editing = data.todos.find(todo => todo.id === replyTo);
   const todoBySource = new Map(data.todos.map(todo => [sourceKey(todo.source), todo]));
   const visits = data.visits.map((summary, index) => ({ summary, label: visitName(index) }));
   const labels = new Map(visits.map(({ summary, label }) => [summary.visit.id, label]));
   const current = data.visits.find(({ visit }) => visit.id === house.visitId);
-  const abandoned = house.stage === '已放弃';
+  const stage = stageOf(house);
+  const abandoned = stage === '已放弃';
   const ended = current?.visit.endedAt !== undefined;
   const archived = (todo: FollowUp) => historicalTodo(todo, data.contracts[0]?.id);
   const active = data.todos.filter(todo => !archived(todo));
@@ -367,15 +398,19 @@ function FollowUpPage({ data, house, onVisit, onStartRevisit, onRestore, onArchi
     }
   }
   return <>
-    <header className="page-heading"><div><p className="eyebrow">{house.name} · {house.stage || '看房中'}</p>
-      <h1>复看待办</h1></div>
+    <header className="page-heading"><div><p className="eyebrow">{house.name} · {stage}</p>
+      <h1>复看待办</h1>
+      {stage === '待复看' && <div className="inline-actions">
+        {house.revisitAt && <time dateTime={house.revisitAt}>复看预约 · {appointmentLabel(house.revisitAt)}</time>}
+        <button className="text-button" onClick={() => setScheduling(true)}><Icon name="calendar"/>{house.revisitAt ? '修改复看时间' : '约定复看时间'}</button>
+      </div>}</div>
       <div className="inline-actions">
         <button type="button" className="text-button" onClick={onArchive}><Icon name="back"/>返回房屋档案</button>
-        <button type="button" className={house.stage === '谈判签约' ? 'primary-button' : 'text-button'}
+        <button type="button" className={stage === '谈判签约' ? 'primary-button' : 'text-button'}
           onClick={() => onContracts()}><Icon name="contract"/>核对合同</button>
-        <button type="button" className={house.stage === '谈判签约' ? 'secondary-button' : 'primary-button'} onClick={abandoned ? onRestore : ended ? onStartRevisit : onVisit}>
+        {!isOccupancyPhase(phaseOf(house)) && <button type="button" className={stage === '谈判签约' ? 'secondary-button' : 'primary-button'} onClick={abandoned ? onRestore : ended ? onStartRevisit : onVisit}>
           {abandoned ? '恢复此房' : ended ? '开始复看' : '返回现场'}<Icon name="arrow"/>
-        </button>
+        </button>}
       </div>
     </header>
     <div className="follow-up-layout">
@@ -399,5 +434,6 @@ function FollowUpPage({ data, house, onVisit, onStartRevisit, onRestore, onArchi
       </section>
     </div>
     {editing && <ReplyForm key={editing.id} house={house} todo={editing} readonly={archived(editing)} onChanged={onChanged} onClose={() => setReplyTo(undefined)}/>}
+    {scheduling && stage === '待复看' && <AppointmentForm key={house.visitId} house={house} onChanged={onChanged} onClose={() => setScheduling(false)}/>}
   </>;
 }

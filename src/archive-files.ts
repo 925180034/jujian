@@ -1,0 +1,72 @@
+// Files are embedded as data, so a backup remains portable without any browser storage.
+export const maxBackupBytes = 64 * 1024 * 1024;
+const maxAttachmentBytes = 40 * 1024 * 1024;
+const chunkSize = 24 * 1024; // Divisible by three, so base64 chunks concatenate without padding.
+export interface PackedFile { type: string; size: number; base64: string; crc32: string }
+type Kind = 'photo' | 'pdf';
+
+const table = Uint32Array.from({ length: 256 }, (_, value) => {
+  for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+
+function checksum(bytes: Uint8Array) {
+  let value = 0xffffffff;
+  for (const byte of bytes) value = table[(value ^ byte) & 255] ^ (value >>> 8);
+  return ((value ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
+}
+
+function contentType(bytes: Uint8Array, kind: Kind) {
+  if (kind === 'pdf') {
+    // PDF readers allow a short preamble before the header.
+    if (String.fromCharCode(...bytes.subarray(0, 1024)).includes('%PDF-')) return 'application/pdf';
+  } else {
+    if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
+    if ([137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => bytes[i] === n)) return 'image/png';
+    const header = String.fromCharCode(...bytes.subarray(0, 12));
+    if (header.startsWith('RIFF') && header.endsWith('WEBP')) return 'image/webp';
+  }
+  throw new Error('附件的文件内容无法识别，请检查原文件。');
+}
+
+function verifyType(type: string, bytes: Uint8Array, kind: Kind) {
+  const detected = contentType(bytes, kind);
+  if (type && type !== detected && type !== 'application/octet-stream' &&
+      !(kind === 'pdf' && type === 'application/x-pdf') &&
+      !(detected === 'image/jpeg' && type === 'image/jpg')) throw new Error('附件类型与文件内容不符。');
+  return detected;
+}
+
+function checkSize(size: number) {
+  if (!Number.isSafeInteger(size) || size < 1 || size > maxAttachmentBytes) throw new Error('附件为空或超过单份 40 MiB 的限制。');
+}
+
+export async function encodeFile(file: Blob, kind: Kind) {
+  checkSize(file.size);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const detected = verifyType(file.type, bytes, kind);
+  const chunks = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    chunks.push(btoa(String.fromCharCode(...bytes.subarray(i, i + chunkSize))));
+  }
+  const packed: PackedFile = { type: file.type, size: bytes.length, base64: chunks.join(''), crc32: checksum(bytes) };
+  return { packed, detected };
+}
+
+export function decodeFile(file: PackedFile, kind: Kind) {
+  checkSize(file.size);
+  if (file.base64.length !== 4 * Math.ceil(file.size / 3)) throw new Error('附件长度不符，请重新选择完整的备份。');
+  const bytes = new Uint8Array(file.size);
+  let offset = 0;
+  try {
+    for (let i = 0; i < file.base64.length; i += chunkSize) {
+      const part = file.base64.slice(i, i + chunkSize);
+      const chars = atob(part);
+      if (btoa(chars) !== part || (i + chunkSize < file.base64.length && part.includes('='))) throw new Error();
+      for (let j = 0; j < chars.length; j++) bytes[offset++] = chars.charCodeAt(j);
+    }
+  } catch { throw new Error('附件编码损坏。'); }
+  if (offset !== bytes.length || checksum(bytes) !== file.crc32) throw new Error('附件校验失败，请重新选择完整的备份。');
+  verifyType(file.type, bytes, kind);
+  return new Blob([bytes], { type: file.type });
+}

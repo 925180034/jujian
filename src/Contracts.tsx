@@ -2,9 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Dialog, Icon } from './Editor';
 import { ContractImport } from './ContractImport';
 import { AnalysisPanel } from './AnalysisPanel';
+import { ContractComparison } from './ContractComparison';
+import { LandlordChecklist } from './LandlordChecklist';
+import { ContractPlaybook } from './CheckGuides';
+import { byAttention } from './landlord-checklist';
+import { decisionFacts } from './decision-model';
 import { ContractReplyForm, ItemForm, scopeLabel, segmentLabel, selectedRange, useContractWrite, VerificationForm } from './ContractForms';
 import { addContractTodo } from './store';
-import { contractCategories, type ContractEvidenceContext, type ContractItem, type ContractVersion, type Quote } from './contract-model';
+import type { Category, ContractEvidenceContext, ContractItem, ContractVersion, Quote } from './contract-model';
 import type { Finding, FollowUp, House, ViewState } from './model';
 import './contracts.css';
 
@@ -128,18 +133,20 @@ function ReviewItem({ item, version, todo, readonly, visitOrigin, onRead, onEdit
       <span className={'contract-level ' + level}><Icon name={level === 'danger' ? 'alert' : level === 'warn' ? 'clock' : 'info'}/>{item.attention}</span>
       <span>{item.category || item.comparison}</span>
     </div>
-    {item.promiseId && <blockquote className="contract-promise">
+    <h3>{item.question}</h3>
+    <div className={item.promiseId ? 'contract-evidence-pair' : ''}>
+    {item.promiseId && <div><blockquote className="contract-promise">
       <small>{item.sourceKind ?? '对方承诺'}{item.promiseSpeaker && ' · ' + item.promiseSpeaker}</small>{item.promiseText}
-    </blockquote>}
+    </blockquote>
     {visitOrigin && <details className="contract-reason"><summary>查看到访出处</summary>
       <p>{[visitOrigin.visitLabel, visitOrigin.checkTitle, item.sourceKind ?? '对方承诺'].filter(Boolean).join(' · ')}<br/>
         <time dateTime={new Date(visitOrigin.createdAt).toISOString()}>{dateFormat.format(visitOrigin.createdAt)}</time></p>
-    </details>}
+    </details>}</div>}
     {item.quote ? <div className="contract-item-source">
-      <blockquote className="contract-citation">{item.quote.text}</blockquote>
+      <small>合同原句</small><blockquote className="contract-citation">{item.quote.text}</blockquote>
       <LocationButton version={version} quote={item.quote} onRead={onRead}/>
     </div> : <p className="contract-note">已检查范围　{analysisRange(version, item)}。{item.comparison === '当前材料未找到' ? '在此范围内未找到对应原句。' : '本项尚未关联原句。'}</p>}
-    <h3>{item.question}</h3>
+    </div>
     <details className="contract-reason"><summary>查看判断依据</summary>
       <p>{item.analysis && !item.analysis.edited ? item.analysis.reason : item.category ? categoryReasons[item.category] :
         item.comparison === '表述有差异' ? '对照现场记录与所选条款，向对方确认两处表述的具体差别。' :
@@ -200,12 +207,12 @@ function ContractPage({ data, house, initialVersionId, initialItemId, onVersionC
       <h1>{showImport ? '合同导入' : '合同核对'}</h1></div>
       <button type="button" className="text-button" onClick={onArchive}><Icon name="back"/>返回房屋档案</button>
     </header>
-    {showImport ? <ContractImport houseId={house.id} onCancel={version ? () => setImporting(false) : onArchive}
+    {showImport ? <><ContractImport houseId={house.id} onCancel={version ? () => setImporting(false) : onArchive}
       onImported={async id => {
         await onChanged();
         selectVersion(id);
         setImporting(false);
-      }}/> : <>
+      }}/>{!version && <div className="contract-before-import"><LandlordChecklist data={data}/></div>}</> : <>
       {version.id !== versions[0]?.id && <p className="contract-readonly">V{version.number} 为历史版本，只读。切换到当前版本可继续核对。</p>}
       <div className="contract-toolbar">
         <label className="field contract-version">合同版本
@@ -224,8 +231,8 @@ function ContractPage({ data, house, initialVersionId, initialItemId, onVersionC
 }
 
 type Panel =
-  | { type: 'read'; quote?: Quote }
-  | { type: 'edit'; item?: ContractItem; promise?: Finding }
+  | { type: 'read'; quote?: Quote; version?: ContractVersion }
+  | { type: 'edit'; item?: ContractItem; promise?: Finding; suggestion?: {category: Category; question: string} }
   | { type: 'reply'; item: ContractItem }
   | { type: 'verify'; item: ContractItem; reopen: boolean };
 
@@ -235,6 +242,9 @@ function VersionReview({ version, house, data, readonly, onChanged, onTodo, init
 }) {
   const [panel, setPanel] = useState<Panel>();
   const items = data.contractItems.filter(item => item.houseId === house.id && item.versionId === version.id);
+  const pending = items.filter(item => !item.verified).sort(byAttention);
+  const verified = items.filter(item => item.verified);
+  const facts = decisionFacts(data.visits.filter(entry => entry.visit.houseId === house.id), items, version.id);
   const records = data.visits.flatMap(({ findings, checks }, index) => findings.filter(f => f.houseId === house.id).map(finding => ({
     finding, visitLabel: index === 0 ? '首次到访' : '第 ' + (index + 1) + ' 次到访',
     checkTitle: checks.find(check => check.id === finding.checkId)?.title,
@@ -264,13 +274,22 @@ function VersionReview({ version, house, data, readonly, onChanged, onTodo, init
     row.finding.id === panel.promise?.id && row.finding.kind === panel.promise.kind)?.finding : undefined;
   return <>
     <RangeNote version={version}/>
-    <AnalysisPanel house={house} version={version} promises={promises} readonly={readonly}
-      saved={data.analyses.find(analysis => analysis.houseId === house.id && analysis.versionId === version.id)}
-      onRead={read} onManual={() => setPanel({ type: 'edit' })} onChanged={onChanged}/>
+    <ContractComparison version={version} versions={data.contracts} onRead={(source, quote) => setPanel({type:'read', version:source, quote})}/>
     <div className="contract-layout"><div className="contract-main">
+      <section className="contract-group" aria-label="本版待核问题">
+        <header className="section-head"><h2>本版待核问题 <span className="section-count">{pending.length}</span></h2>
+          {!readonly && <button type="button" className="primary-button" onClick={() => setPanel({ type: 'edit' })}><Icon name="add"/>新建待问</button>}
+        </header>
+        {!readonly && <div className="contract-next">
+          <p>{items.length ? `重点待核实 ${facts.priority} 项` : '本版尚无核对记录'} · 承诺待书面落实 {facts.unwritten} 项</p>
+          <LandlordChecklist data={data}/>
+        </div>}
+        {pending.map(renderItem)}
+        {!pending.length && <p className="contract-empty">{items.length ? '本版已记录的问题都已核实。' :
+          readonly ? '此历史版本没有保存待问。' : promises.length ? '从下面的现场承诺选一条，与合同原文对照。' : '可以从下面的常见问题开始，或自己新建待问。'}</p>}
+      </section>
       <section className="contract-group" aria-label="现场承诺对照">
         <header className="section-head"><h2>现场承诺对照</h2></header>
-        {items.filter(item => item.promiseId).map(renderItem)}
         {!readonly && promises.filter(p => !linked.has(p.id)).map(p => <div key={p.id} className="unlinked-promise">
           <div><small>{p.speaker || '对方承诺'} · {dateFormat.format(p.createdAt)}</small><p>{p.body}</p></div>
           <button type="button" className="text-button" onClick={() => setPanel({ type: 'edit', promise: p })}>关联原句<Icon name="arrow"/></button>
@@ -282,17 +301,17 @@ function VersionReview({ version, house, data, readonly, onChanged, onTodo, init
             <span>{finding.body}</span>
           </button>)}
         </details>}
-        {!items.some(item => item.promiseId) && (readonly || (!promises.length && !hasObservations)) &&
-          <p className="contract-empty">{readonly ? '此版本没有保存承诺对照。' : '这套房还没有现场承诺。可以直接从合同条款新建待问。'}</p>}
+        {(!available.length || readonly) && <p className="contract-empty">{readonly ? '历史版本仅保留当时保存的对照。' :
+          records.length ? '已关联的现场记录可在核对项内查看。' : '这套房还没有现场记录。'}</p>}
       </section>
       <section className="contract-group" aria-label="常见待确认事项">
-        <header className="section-head"><h2>常见待确认事项</h2>
-          {!readonly && <button type="button" className="primary-button" onClick={() => setPanel({ type: 'edit' })}><Icon name="add"/>新建待问</button>}
-        </header>
-        <p className="contract-categories">{contractCategories.join('　/　')}</p>
-        {items.filter(item => item.category).map(renderItem)}
-        {!items.some(item => item.category) && <p className="contract-empty">此版本尚未记录常见事项。</p>}
+        <header className="section-head"><h2>常见待确认事项</h2></header>
+        <ContractPlaybook onPick={readonly ? undefined : (category, question) => setPanel({type: 'edit', suggestion: {category, question}})}/>
       </section>
+      {!!verified.length && <section className="contract-group" aria-label="已核实的问题">
+        <header className="section-head"><h2>已核实的问题 <span className="section-count">{verified.length}</span></h2></header>
+        {verified.map(renderItem)}
+      </section>}
     </div>
     <aside className="contract-original" aria-label="本版合同原文">
       <div className="contract-original-label"><Icon name="contract"/><span>合同原文 · V{version.number}</span></div>
@@ -300,12 +319,15 @@ function VersionReview({ version, house, data, readonly, onChanged, onTodo, init
       {version.segments[0] && <><small>{segmentLabel(version, 0)}</small><p className="contract-excerpt">{version.segments[0].text}</p></>}
       <button type="button" className="text-button" onClick={() => setPanel({ type: 'read' })}>查看可读原文<Icon name="arrow"/></button>
     </aside></div>
-    {panel?.type === 'read' && <Reader version={version} quote={panel.quote} houseName={house.name} onClose={close}/>}
-    {panel?.type === 'edit' && <ItemForm item={openItem} promise={openPromise || panel.promise} unavailable={!openItem && !!panel.promise && !openPromise}
+    <AnalysisPanel house={house} version={version} promises={promises} readonly={readonly}
+      saved={data.analyses.find(analysis => analysis.houseId === house.id && analysis.versionId === version.id)}
+      onRead={read} onManual={() => setPanel({ type: 'edit' })} onChanged={onChanged}/>
+    {panel?.type === 'read' && <Reader version={panel.version ?? version} quote={panel.quote} houseName={house.name} onClose={close}/>}
+    {panel?.type === 'edit' && <ItemForm item={openItem} promise={openPromise || panel.promise} suggestion={panel.suggestion} unavailable={!openItem && !!panel.promise && !openPromise}
       version={version} houseName={house.name} readonly={readonly}
       onClose={close} onChanged={onChanged} onSaved={id => {
         close();
-        if (!openItem && openPromise) requestAnimationFrame(() => document.getElementById('contract-item-' + id)?.focus());
+        if (!openItem) requestAnimationFrame(() => document.getElementById('contract-item-' + id)?.focus());
       }}/>}
     {panel?.type === 'verify' && openItem && <VerificationForm item={openItem} version={version} houseName={house.name} readonly={readonly}
       reopen={panel.reopen} onClose={close} onChanged={onChanged}/>}

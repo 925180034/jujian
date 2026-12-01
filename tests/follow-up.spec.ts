@@ -177,3 +177,24 @@ test('两个标签提交不同离场决定时显示先保存的决定', async ({
   await expect(page.getByRole('heading', { name: '复看待办' })).toBeVisible();
   await expect(page.getByText('朝南小院 · 谈判签约', { exact: true })).toBeVisible();
 });
+
+test('离场选约定时间，重开首页后能找回复看日期，并可在待办中改期', async ({ page }) => {
+  await page.goto('/');
+  await newHouse(page, '南园');
+  await page.getByRole('button', { name: '结束本次看房' }).click();
+  await expect(page.locator('.review-group').first().getByRole('heading')).toContainText('未查与待复看');
+  await page.getByRole('radio', { name: '安排复看' }).check();
+  await page.getByLabel('复看时间（选填）').fill('2028-02-29T00:05');
+  await page.getByRole('button', { name: '保存离场决定' }).click();
+  await expect(page.locator('time[datetime="2028-02-29T00:05"]')).toContainText('2028年2月29日 00:05');
+  await page.getByRole('button', { name: '居间首页' }).click();
+  await page.reload();
+  await expect(page.locator('.journey-action')).toContainText('2028年2月29日 00:05');
+  await page.getByRole('button', { name: '打开复看待办' }).click();
+  await page.getByRole('button', { name: '修改复看时间' }).click();
+  await page.getByLabel('复看时间（选填）').fill('2028-03-01T18:30');
+  await page.getByRole('button', { name: '保存复看时间' }).click();
+  await expect(page.locator('time[datetime="2028-03-01T18:30"]')).toContainText('18:30');
+  await page.locator('.history-visit > summary').click();
+  await expect(page.locator('.history-content')).toContainText('2028年2月29日 00:05');
+});

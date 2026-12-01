@@ -7,12 +7,17 @@ import { DepartureReview, FollowUpList } from './FollowUp';
 import { Contracts } from './Contracts';
 import { isDemo } from './storage-context';
 import { RentalJourney } from './RentalJourney';
-import { phaseLabels, phaseOf } from './rental-journey';
+import { Archive } from './Archive';
+import { FieldPlaybook } from './CheckGuides';
+import { DefectField } from './DecisionTools';
+import { LandlordChecklist } from './LandlordChecklist';
+import './decision.css';
+import { isOccupancyPhase, phaseOf, stageOf } from './rental-journey';
 import { DeleteHouseDialog } from './DeleteHouseDialog';
 import { editorKey, finishHouseCleanup, pendingKey, positionKey, reconcileHouseCleanup, subscribeHouseCleanup } from './house-cleanup';
 import { historicalTodo } from './contract-model';
 import { checklist, type Check, type CheckState, type Finding, type House, type ViewState } from './model';
-import { addCheck, createHouse, listDeletedHouseIds, loadView, restoreHouse, selectHouse, setStatus, startRevisit } from './store';
+import { addCheck, createHouse, listDeletedHouseIds, loadView, restoreHouse, selectHouse, setCheckDefect, setStatus, startRevisit } from './store';
 
 type HousePage = 'contracts' | 'journey' | 'space';
 const SpaceWorkspace = lazy(async () => ({ default: (await import('./SpaceWorkspace')).SpaceWorkspace }));
@@ -79,9 +84,9 @@ function Navigation({ mobile, page, onPage }: { mobile?: boolean; page: Page; on
   </nav>;
 }
 
-function Home({ data, onStart, onVisit, onArchive, onOpen, onChanged }: {
+function Home({ data, onStart, onVisit, onArchive, onOpen, onTodos, onChanged }: {
   data: ViewState; onStart: (title?: string) => void; onVisit: (id: string, checkId?: string) => void; onArchive: () => void;
-  onOpen: (target: HousePage) => void; onChanged: () => Promise<void>;
+  onOpen: (target: HousePage) => void; onTodos: () => void; onChanged: () => Promise<void>;
 }) {
   const house = data.house;
   const ended = closedVisit(data);
@@ -89,7 +94,7 @@ function Home({ data, onStart, onVisit, onArchive, onOpen, onChanged }: {
   const recent = data.findings.reduce<Finding | undefined>((last, record) => !last || record.updatedAt > last.updatedAt ? record : last, undefined);
   const viewing = !house || phaseOf(house) === 'viewing';
   return <>
-    {house ? <RentalJourney key={house.id} house={house} onArchive={onArchive} onVisit={() => onVisit(house.id)}
+    {house ? <RentalJourney key={house.id} house={house} data={data} onTodos={onTodos} onArchive={onArchive} onVisit={() => onVisit(house.id)}
       onContracts={() => onOpen('contracts')} onSpace={() => onOpen('space')} onChanged={onChanged}/> :
     <section className="home-hero" aria-labelledby="home-title">
       <div className="hero-copy">
@@ -140,59 +145,25 @@ function Home({ data, onStart, onVisit, onArchive, onOpen, onChanged }: {
   </>;
 }
 
-function archiveStage(house: House) {
-  if (house.stage === '已放弃') return '已放弃';
-  const phase = phaseOf(house);
-  if (phase === 'viewing') return house.stage === '待复看' ? '待复看' : '看房中';
-  if (phase === 'signing') return '谈判签约';
-  return phaseLabels[phase];
-}
-
-function Archive({ data, onVisit, onStart, onOpen, onDelete }: {
-  data: ViewState; onVisit: (id: string) => void; onStart: () => void; onOpen: (page: HousePage, id: string) => void; onDelete: (house: House) => void;
-}) {
-  const stages = ['租房准备', '看房中', '待复看', '谈判签约', '刚刚入住', '正在居住', '即将退租', '已放弃'];
-  return <>
-    <div className="page-heading"><div><p className="eyebrow">本机档案</p><h1 id="archive-title" tabIndex={-1}>房屋档案</h1></div>
-      <button className="primary-button" onClick={onStart}><Icon name="add"/>新建房屋</button></div>
-    {data.houses.length > 0 ? stages.map(stage => {
-      const houses = data.houses.filter(house => archiveStage(house) === stage);
-      if (!houses.length) return null;
-      const rows = <div className="archive-list">{houses.map(house => <div className="archive-entry" role="group" aria-label={house.name} key={house.id}><button className="archive-row" onClick={() => onVisit(house.id)}>
-        <span className="row-icon"><Icon name="home"/></span><span className="row-copy"><strong>{house.name}</strong>
-          <small>{dateLabel(house.createdAt)}建档{house.id === data.house?.id && ' · 当前房屋'}</small></span><Icon name="next" className="row-arrow"/>
-      </button><div className="archive-actions">
-        <button className="text-button" onClick={() => onOpen('journey', house.id)}>租房步骤</button>
-        <button className="text-button" onClick={() => onOpen('contracts', house.id)}>核对合同</button>
-        <button className="text-button" onClick={() => onOpen('space', house.id)}>空间布置</button>
-        <button className="text-button delete-link" onClick={() => onDelete(house)}>删除此房</button></div></div>)}</div>;
-      return stage === '已放弃'
-        ? <details className="archive-group" key={stage}><summary>已放弃（{houses.length}）</summary>{rows}</details>
-        : <section aria-label={stage + '的房屋'} className="archive-group" key={stage}>
-          <div className="section-head"><h2>{stage}</h2><span className="muted">{houses.length} 套房</span></div>{rows}</section>;
-    }) : <section className="archive-panel"><span className="panel-icon"><Icon name="archive"/></span>
-      <h2>还没有房屋档案</h2><p>点「新建房屋」，给要看的房子起个简称，就能开始记录。</p></section>}
-  </>;
-}
-
 function Profile({ data, onArchive }: { data: ViewState; onArchive: () => void }) {
   return <>
     <div className="page-heading"><div><p className="eyebrow">本机资料</p><h1>我的</h1></div></div>
     <section className="storage-panel"><span className="panel-icon"><Icon name="archive"/></span>
       <h2>记录保存在这个浏览器</h2>
       <p>已建立 {data.houses.length} 套房屋档案。下次使用同一设备和浏览器，打开「房屋档案」就能接着看。</p>
-      <p>现场文字、照片、合同原文和核实记录保存在本机。清除网站数据、结束无痕浏览或更换设备后，可能无法找回。</p>
+      <p>现场文字、照片、合同原文和核实记录保存在本机。在房屋档案的「更多操作」中保存备份，换手机时点「恢复备份」。清除网站数据后需要用备份找回。</p>
       <button className="text-button" onClick={onArchive}>查看房屋档案<Icon name="arrow"/></button>
     </section>
   </>;
 }
 
-function Visit({ data, check, onSwitch, onNewHouse, onSelect, onStatus, onRecord, onAdd, onReview, onTodos, onContracts, busy }: {
+function Visit({ data, check, onSwitch, onNewHouse, onSelect, onStatus, onDefect, onRecord, onAdd, onReview, onTodos, onContracts, busy }: {
   data: ViewState; check?: Check; onSwitch: () => void; onNewHouse: () => void; onSelect: (id: string) => void;
-  onStatus: (check: Check, status: CheckState) => void; onRecord: (check: Check, finding?: Finding) => void; onAdd: () => void;
+  onStatus: (check: Check, status: CheckState) => void; onDefect: (check: Check, text: string) => void; onRecord: (check: Check, finding?: Finding) => void; onAdd: () => void;
   onReview: () => void; onTodos: () => void; onContracts: () => void; busy: boolean;
 }) {
   const records = data.findings.filter(record => record.checkId === check?.id);
+  const defect = data.visits.flatMap(entry => entry.checks).filter(c => c.title === check?.title && c.defect !== undefined).at(-1)?.defect;
   return <>
     <div className="page-heading"><div><p className="eyebrow">看房清单 · {data.visits.length === 1 ? '首次到访' : '第 ' + data.visits.length + ' 次到访'}</p><h1>{data.house?.name}</h1>
       <p>{data.checks.filter(item => item.status === '已检查').length} / {data.checks.length} 项已检查 · {data.findings.length} 条现场记录</p></div>
@@ -203,7 +174,7 @@ function Visit({ data, check, onSwitch, onNewHouse, onSelect, onStatus, onRecord
       {check && <div className="quick-record"><button className="primary-button" onClick={() => onRecord(check)} disabled={busy}
         aria-describedby="quick-record-topic"><Icon name="add"/>记一条</button>
         <span className="muted" id="quick-record-topic">{check.title}</span></div>}
-      <button className="text-button" onClick={onReview} disabled={busy}>结束本次看房<Icon name="arrow"/></button>
+      {data.house && !isOccupancyPhase(phaseOf(data.house)) && <button className="text-button" onClick={onReview} disabled={busy}>结束本次看房<Icon name="arrow"/></button>}
       <button className="text-button" onClick={onTodos} disabled={busy}>复看待办（{data.todos.filter(todo => !todo.done && !historicalTodo(todo, data.contracts[0]?.id)).length}）</button>
       <button className="text-button" onClick={onContracts} disabled={busy}><Icon name="contract"/>核对合同</button></div>
     <div className="checklist-layout">
@@ -219,6 +190,8 @@ function Visit({ data, check, onSwitch, onNewHouse, onSelect, onStatus, onRecord
         <p className="eyebrow">当前检查项</p><h2>{check.title}</h2>{check.hint && <p className="check-hint">{check.hint}</p>}
         <div className="status-options" role="group" aria-label="检查状态">{options.map(status => <button key={status}
           aria-pressed={check.status === status} disabled={busy} onClick={() => onStatus(check, status)}>{status}</button>)}</div>
+        <FieldPlaybook title={check.title}/>
+        <DefectField key={check.id + '/' + (defect ?? '')} current={defect} busy={busy} onSave={text => onDefect(check, text)}/>
         <div className="section-head findings-heading"><h3>现场记录</h3>
           <button className="text-button" onClick={() => onRecord(check)}><Icon name="add"/>添加记录</button></div>
         {hasRecordDraft(check, data.findings) && <button className="text-button" onClick={() => onRecord(check)}>查看未保存的草稿</button>}
@@ -556,7 +529,7 @@ export default function App() {
     const nextVisitId = newId();
     void perform(async () => {
       if (action === 'restore') await restoreHouse(house.id, house.visitId);
-      else await startRevisit(house.id, house.visitId, nextVisitId);
+      else await startRevisit(house.id, house.visitId, nextVisitId, stageOf(house));
       display(await loadView(house.id), action === 'restore' ? 'todos' : 'visit');
       setNotice(action === 'restore' ? '已恢复到「待复看」。' : '已开始新的到访。');
       window.scrollTo(0, 0);
@@ -577,10 +550,11 @@ export default function App() {
         {problem.retry && <button className="text-button" onClick={problem.retry}>重试</button>}</div>}
       {!data && !problem && <p role="status">正在打开本机档案…</p>}
       {data && page === 'home' && <Home data={data} onStart={openCreate} onVisit={visit} onArchive={() => navigate('archive')}
-        onOpen={target => openHousePage(target, data.house?.id)} onChanged={() => reloadJourney(data.house!.id, 'home')}/>}
+        onTodos={() => navigate('todos')} onOpen={target => openHousePage(target, data.house?.id)} onChanged={() => reloadJourney(data.house!.id, 'home')}/>}
       {data && page === 'archive' && <Archive data={data} onStart={() => openCreate()} onVisit={visit} onOpen={openHousePage}
+        onRefresh={() => refresh()} onRestored={async (id, status) => { await selectHouse(id); display(await loadView(id), 'archive'); setNotice(status === 'restored' ? '已恢复房屋档案。' : '这份档案已在本机，保留原记录。'); }}
         onDelete={house => setModal({ type: 'delete', house })}/>}
-      {data?.house && page === 'journey' && <RentalJourney key={data.house.id} house={data.house} onArchive={() => navigate('archive')}
+      {data?.house && page === 'journey' && <RentalJourney key={'journey/' + data.house.id} house={data.house} data={data} onTodos={() => navigate('todos')} onArchive={() => navigate('archive')}
         onVisit={() => visit(data.house!.id)} onContracts={() => navigate('contracts')} onSpace={() => navigate('space')}
         onChanged={() => reloadJourney(data.house!.id, 'journey')}/>}
       {data?.house && page === 'space' && <Suspense fallback={<p role="status">正在打开空间布置…</p>}>
@@ -590,16 +564,18 @@ export default function App() {
       {data && page === 'visit' && data.house && <Visit data={data} check={chosen} busy={busy}
         onReview={() => navigate('review')} onTodos={() => navigate('todos')} onContracts={() => navigate('contracts')}
         onSwitch={() => navigate('archive')} onNewHouse={() => openCreate()} onSelect={id => visit(data.house!.id, id, true)} onStatus={changeStatus}
+        onDefect={(check, text) => void perform(async () => { await setCheckDefect(check, text); display(await loadView(check.houseId), 'visit', check.id); setNotice(text ? '硬伤已记入房源对比。' : '已记录这项硬伤得到解决。'); })}
         onRecord={edit} onAdd={() => setModal({ type: 'check', house: data.house!, id: newId() })}/>}
       {data?.house && page === 'review' && <DepartureReview key={data.house.visitId} data={data}
         onConflict={sourceChanged => reloadFollowUp(data.house!, 'review', sourceChanged ? 'source' : 'closed')}
         onBack={() => navigate('visit')} onFinished={() => reloadFollowUp(data.house!, 'review')}/>}
-      {data?.house && page === 'todos' && <FollowUpList key={data.house.id} data={data}
+      {data?.house && page === 'todos' && <FollowUpList key={'todos/' + data.house.id} data={data}
         initialTodoId={position.current?.todoId} onContracts={(versionId, itemId) => navigate('contracts', { versionId, itemId })}
         onVisit={() => navigate('visit')} onStartRevisit={() => reopen(data.house!, 'revisit')}
         onRestore={() => reopen(data.house!, 'restore')} onArchive={() => navigate('archive')}
         onChanged={() => reloadFollowUp(data.house!, 'todos')}/>}
-      {data?.house && page === 'contracts' && <Contracts key={data.house.id} data={data}
+      {data?.house && page === 'todos' && <LandlordChecklist key={'landlord/' + data.house.id} data={data}/>}
+      {data?.house && page === 'contracts' && <Contracts key={'contracts/' + data.house.id} data={data}
         initialVersionId={position.current?.versionId} initialItemId={position.current?.itemId}
         onVersionChange={versionId => {
           if (viewingContract(data.house!.id) && position.current && position.current.versionId !== versionId)

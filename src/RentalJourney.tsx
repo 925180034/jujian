@@ -2,15 +2,21 @@ import { useId, useState } from 'react';
 import threshold from '../design-systems/jujian/assets/brand/threshold.svg';
 import { Dialog, Icon } from './Editor';
 import { useContractWrite } from './ContractForms';
-import type { House, RentalBudget } from './model';
-import { phaseDetails, phaseLabels, phaseOf, type RentalPhase } from './rental-journey';
-import { setRentalBudget, setRentalPhase, setRentalTask } from './store';
+import { handoverRows } from './handover';
+import type { House, RentalBudget, ViewState } from './model';
+import {
+  contractBlockReason, isOccupancyPhase, journeyAction, pendingContractCount,
+  phaseDetails, phaseLabels, phaseOf, stageOf, type RentalPhase,
+} from './rental-journey';
+import { setHandoverAccepted, setRentalBudget, setRentalPhase, setRentalTask } from './store';
 import './rental-journey.css';
 
 interface JourneyProps {
   house: House;
+  data: ViewState;
   onArchive: () => void;
   onVisit: () => void;
+  onTodos: () => void;
   onContracts: () => void;
   onSpace: () => void;
   onChanged: () => Promise<void>;
@@ -28,29 +34,25 @@ function amount(value: number) {
   return '¥' + value.toLocaleString('zh-CN');
 }
 
-function viewingFollowUp(phase: RentalPhase, house: House) {
-  return phase === 'viewing' && (house.stage === '待复看' || house.stage === '谈判签约');
-}
-
-function nextAction(phase: RentalPhase, house: House) {
-  if (viewingFollowUp(phase, house)) return '打开复看待办';
-  return phaseDetails[phase].action;
-}
-
-function PhaseChooser({ house, onChanged, onClose }: SheetProps) {
+function PhaseChooser({ house, pending, onContracts, onChanged, onClose }: SheetProps & { pending: number; onContracts: () => void }) {
   const current = phaseOf(house);
   const descriptionId = useId();
   const { busy, committed, error, run } = useContractWrite(onChanged);
   return <Dialog title="当前租房阶段" context={house.name} onClose={onClose} busy={busy}>
-    <p className="muted journey-guide">选择这套房目前的阶段，首页会显示对应任务。每次看房的离场决定保存在到访记录里。</p>
+    <p className="muted journey-guide">选择这套房目前的阶段，首页会显示对应任务。</p>
+    {pending > 0 && <div className="journey-guide"><p>{contractBlockReason(pending)}</p>
+      <button type="button" className="text-button" onClick={onContracts}>去核对合同<Icon name="arrow"/></button></div>}
     <div className="journey-choices">{phases.map(phase => <button key={phase} type="button"
       aria-label={phaseLabels[phase]} aria-describedby={descriptionId + phase} aria-pressed={phase === current}
-      className="journey-choice" disabled={busy || committed} data-initial-focus={phase === current || undefined}
+      className="journey-choice" disabled={busy || committed || (pending > 0 && phase !== current && isOccupancyPhase(phase))}
+      data-initial-focus={phase === current || undefined}
       onClick={() => {
         if (phase === current) onClose();
-        else void run(() => setRentalPhase(house.id, phase, current), onClose);
+        else void run(() => setRentalPhase(house.id, phase, stageOf(house)), onClose);
       }}>
-      <span><strong>{phaseLabels[phase]}</strong><small id={descriptionId + phase}>{nextAction(phase, house)}</small></span>
+      <span><strong>{phaseLabels[phase]}</strong><small id={descriptionId + phase}>
+        {pending > 0 && phase !== current && isOccupancyPhase(phase) ? '需先核实最新合同的问题' : phaseDetails[phase].action}
+      </small></span>
       <Icon name={phase === current ? 'check' : 'next'}/>
     </button>)}</div>
     {error && <p className="journey-feedback" role="alert">{error}</p>}
@@ -65,7 +67,7 @@ function budgetInputs(budget?: RentalBudget) {
   };
 }
 
-function TaskSheet({ house, phase, onChanged, onClose }: SheetProps & { phase: RentalPhase }) {
+function TaskSheet({ house, phase, visits, onChanged, onClose }: SheetProps & { phase: RentalPhase; visits: ViewState['visits'] }) {
   const [draft, setDraft] = useState<{ inputs: ReturnType<typeof budgetInputs>; base?: RentalBudget }>();
   const [savedNote, setSavedNote] = useState('');
   const { busy, committed, error, clearError, run } = useContractWrite(onChanged);
@@ -76,9 +78,10 @@ function TaskSheet({ house, phase, onChanged, onClose }: SheetProps & { phase: R
   const changedElsewhere = draft && budgetFields.some(([key]) => house.rentalBudget?.[key] !== draft.base?.[key]);
   const matchesSaved = budgetFields.every(([key]) => house.rentalBudget?.[key] === budget[key]);
   const currentPhase = phaseOf(house);
-  const locked = busy || committed || phase !== currentPhase || house.stage === '已放弃';
+  const locked = busy || committed || phase !== currentPhase || stageOf(house) === '已放弃';
   const tasks = phaseDetails[phase].tasks;
   const count = tasks.filter(([id]) => house.rentalTasks?.[phase + '/' + id]).length;
+  const delivery = phase === 'movein' ? handoverRows(house, visits) : [];
 
   return <Dialog title="阶段清单" context={house.name + ' · ' + phaseLabels[phase]} onClose={onClose} busy={busy}>
     {currentPhase !== phase && <p className="muted" role="status">这套房已切换到「{phaseLabels[currentPhase]}」。关闭后可查看当前阶段。</p>}
@@ -118,6 +121,19 @@ function TaskSheet({ house, phase, onChanged, onClose }: SheetProps & { phase: R
           void run(() => setRentalTask(house.id, phase, id, done));
         }}/><span>{label}</span>
     </label>)}</div>
+    {delivery.length > 0 && <section className="journey-handover" aria-label="现场承诺验收">
+      <h3>现场承诺验收</h3><p className="muted">当面检查落实情况后勾选。书面条款的核实依据请到合同页记录。</p>
+      <div className="journey-tasks">{delivery.map(row => <label key={row.findingId + '/' + row.sourceRevision}>
+        <input type="checkbox" disabled={locked || row.historical} checked={row.accepted}
+          onChange={event => {
+            const accepted = event.target.checked;
+            void run(() => setHandoverAccepted(house.id, row.findingId, row.sourceRevision, accepted, row.revision));
+          }}/>
+        <span><strong>{row.body}</strong><small>{row.historical ? '旧版验收记录' : '对方承诺'} ·
+          {' '}{new Date(row.sourceCreatedAt).toLocaleDateString('zh-CN')} · {row.checkTitle} · 原记录第 {row.sourceRevision} 版
+          {row.speaker && ' · ' + row.speaker}</small></span>
+      </label>)}</div>
+    </section>}
     {error && <p className="journey-feedback" role="alert">{error}</p>}
     {committed && error && <button type="button" className="text-button" disabled={busy}
       onClick={() => void run(async () => {})}>重试读取</button>}
@@ -125,28 +141,28 @@ function TaskSheet({ house, phase, onChanged, onClose }: SheetProps & { phase: R
   </Dialog>;
 }
 
-function JourneyCard({ house, onArchive, onVisit, onContracts, onSpace, onChanged }: JourneyProps) {
+function JourneyCard({ house, data, onArchive, onVisit, onTodos, onContracts, onSpace, onChanged }: JourneyProps) {
   const [panel, setPanel] = useState<'phases' | RentalPhase>();
   const sectionId = useId();
   const phase = phaseOf(house);
-  const details = phaseDetails[phase];
-  const abandoned = house.stage === '已放弃';
-  const revisit = viewingFollowUp(phase, house);
+  const stage = stageOf(house);
+  const abandoned = stage === '已放弃';
+  const phaseName = stage === '待复看' ? stage : phaseLabels[phase];
   const prepared = phase === 'prepare' && house.rentalBudget;
-  const lead = abandoned ? '查看已保存的资料' : revisit ? '带着待办去复看' : details.lead;
-  const detail = abandoned ? '这套房已放弃' : revisit ? '回顾现场记录与待问事项' : details.detail;
+  const { destination, lead, detail, action } = journeyAction(house, data);
   function openAction() {
-    if (abandoned || phase === 'viewing') onVisit();
-    else if (phase === 'signing') onContracts();
-    else if (phase === 'living') onSpace();
+    if (destination === 'todos') onTodos();
+    else if (destination === 'visit') onVisit();
+    else if (destination === 'contracts') onContracts();
+    else if (destination === 'space') onSpace();
     else setPanel(phase);
   }
   return <section className="rental-journey" aria-labelledby={sectionId}>
     <div className="journey-head"><h1 id={sectionId}>当前租房计划</h1>
       {abandoned ? <span className="muted">已放弃</span> :
         <button className="journey-switch" type="button" aria-haspopup="dialog"
-          aria-label={'切换租房阶段，当前' + phaseLabels[phase]} onClick={() => setPanel('phases')}>
-          {phaseLabels[phase]}<Icon name="down"/></button>}
+          aria-label={'切换租房阶段，当前' + phaseName} onClick={() => setPanel('phases')}>
+          {phaseName}<Icon name="down"/></button>}
     </div>
     <div className="journey-card">
       <div className="journey-info">
@@ -160,10 +176,12 @@ function JourneyCard({ house, onArchive, onVisit, onContracts, onSpace, onChange
       <div className="journey-action"><div>
         <span><Icon name={phase === 'viewing' ? 'calendar' : 'list'}/>{detail}</span><strong>{lead}</strong>
       </div><button type="button" className="journey-cta" onClick={openAction}>
-        {abandoned ? '查看房屋记录' : nextAction(phase, house)}<Icon name="arrow"/></button></div>
+        {action}<Icon name="arrow"/></button></div>
     </div>
-    {panel === 'phases' && !abandoned && <PhaseChooser house={house} onChanged={onChanged} onClose={() => setPanel(undefined)}/>}
-    {panel && panel !== 'phases' && <TaskSheet phase={panel} house={house} onChanged={onChanged} onClose={() => setPanel(undefined)}/>}
+    {panel === 'phases' && !abandoned && <PhaseChooser house={house}
+      pending={pendingContractCount(data.contractItems, data.contracts[0]?.id)} onContracts={onContracts}
+      onChanged={onChanged} onClose={() => setPanel(undefined)}/>}
+    {panel && panel !== 'phases' && <TaskSheet phase={panel} house={house} visits={data.visits} onChanged={onChanged} onClose={() => setPanel(undefined)}/>}
   </section>;
 }
 

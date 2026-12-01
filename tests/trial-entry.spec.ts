@@ -5,6 +5,7 @@ test('同一浏览器的模拟档案与首次试用隔离，断网重开保留�
   const sample = page.getByRole('group', { name: '新桥巷 201', exact: true });
   await expect(sample).toBeVisible();
   await expect(page.locator('.archive-entry')).toHaveCount(10);
+  await sample.getByText('更多操作').click();
   await sample.getByRole('button', { name: '删除此房' }).click();
   await page.getByRole('button', { name: '确认永久删除' }).click();
   await expect(page.locator('.archive-entry')).toHaveCount(9);
@@ -31,7 +32,9 @@ test('两个标签同时首次打开演示只生成一组示例，删除最后�
   await Promise.all([page.goto('/demo.html'), other.goto('/demo.html')]);
   for (const tab of [page, other]) await expect(tab.locator('.archive-entry')).toHaveCount(10);
   for (let remaining = 10; remaining > 0; remaining--) {
-    await page.getByRole('button', { name: '删除此房' }).first().click();
+    const first = page.locator('.archive-entry:visible').first();
+    await first.getByText('更多操作').click();
+    await first.getByRole('button', { name: '删除此房' }).click();
     await page.getByRole('button', { name: '确认永久删除' }).click();
     await expect(page.locator('.archive-entry')).toHaveCount(remaining - 1);
   }

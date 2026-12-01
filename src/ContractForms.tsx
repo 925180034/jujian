@@ -7,34 +7,8 @@ import {
 } from './contract-model';
 import type { Finding } from './model';
 
-export function segmentLabel(version: ContractVersion, index: number) {
-  const page = version.segments[index]?.page;
-  return page === undefined ? `第 ${index + 1} 段` : `第 ${page} 页`;
-}
-
-export function selectedRange(version: ContractVersion, segmentIds: string[], scope: ContractVersion['scope']) {
-  const selected = new Set(segmentIds);
-  const ranges: { first: number; last: number }[] = [];
-  version.segments.forEach((segment, index) => {
-    if (!selected.has(segment.id)) return;
-    const position = segment.page ?? index + 1;
-    const previous = ranges.at(-1);
-    if (previous && position === previous.last + 1) previous.last = position;
-    else if (previous?.last !== position) ranges.push({ first: position, last: position });
-  });
-  const label = scope === 'full' ? '已导入的全文' : scope === 'partial' ? 'PDF 的可读部分' : '本次所选节选';
-  const positions = ranges.map(r => r.first === r.last ? r.first : r.first + '–' + r.last).join('、');
-  return positions ? `${label} · 第 ${positions} ${version.source === 'pdf' ? '页' : '段'}` : label;
-}
-
-export function scopeLabel(version: ContractVersion) {
-  if (version.source === 'paste') {
-    return `${version.scope === 'full' ? '全文' : '仅核对本次节选'} · 已粘贴 ${version.segments.length} 段条款`;
-  }
-  const readable = new Set(version.segments.map(segment => segment.page)).size;
-  const range = version.scope === 'full' ? '全文' : version.scope === 'excerpt' ? '仅核对 PDF 节选' : '仅核对已读部分';
-  return `${range} · 共 ${version.pageCount} 页，已读取 ${readable} 页`;
-}
+import { scopeLabel, segmentLabel } from './contract-scope';
+export { scopeLabel, segmentLabel, selectedRange } from './contract-scope';
 
 const prompts: Record<Category, string> = {
   租金押金: '租金何时支付，交接后几天退押金，哪些费用会扣？',
@@ -158,8 +132,8 @@ type FormProps = {
   version: ContractVersion; houseName: string; readonly: boolean; onChanged: () => Promise<void>; onClose: () => void;
 };
 
-export function ItemForm({ version, houseName, readonly, item, promise, unavailable, onChanged, onClose, onSaved }: FormProps & {
-  item?: ContractItem; promise?: Finding; unavailable?: boolean; onSaved: (id: string) => void;
+export function ItemForm({ version, houseName, readonly, item, promise, suggestion, unavailable, onChanged, onClose, onSaved }: FormProps & {
+  item?: ContractItem; promise?: Finding; suggestion?: {category: Category; question: string}; unavailable?: boolean; onSaved: (id: string) => void;
 }) {
   const [id] = useState(() => item?.id || newId());
   const [revision, setRevision] = useState(item?.revision || 0);
@@ -167,10 +141,10 @@ export function ItemForm({ version, houseName, readonly, item, promise, unavaila
     id: item.promiseId, revision: item.promiseRevision, text: item.promiseText, speaker: item.promiseSpeaker, kind: item.sourceKind,
   } : promise ? { id: promise.id, revision: promise.revision, text: promise.body, speaker: promise.speaker, kind: promise.kind } : undefined;
   const [promiseSnapshot, setPromiseSnapshot] = useState(source);
-  const [category, setCategory] = useState<Category>(item?.category || '租金押金');
+  const [category, setCategory] = useState<Category>(item?.category ?? suggestion?.category ?? '租金押金');
   const [comparison, setComparison] = useState<Comparison | ''>(item?.comparison || '');
   const [attention, setAttention] = useState<Attention>(item?.attention || '需要确认');
-  const [question, setQuestion] = useState(item?.question || '');
+  const [question, setQuestion] = useState(item?.question ?? suggestion?.question ?? '');
   const [quote, setQuote] = useState<Quote | undefined>(item?.quote);
   const [withoutQuote, setWithoutQuote] = useState(!!item && !item.quote);
   const [invalid, setInvalid] = useState('');

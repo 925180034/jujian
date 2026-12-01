@@ -1,8 +1,13 @@
+import { sameCosts, validCosts, type DecisionCosts } from './decision-model.ts';
 import type { AnalysisSources, AnalysisResult, SavedAnalysis } from './analysis-model.ts';
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb';
 import { databaseName } from './storage-context.ts';
+import { handoverSource, isHandoverPromise } from './handover.ts';
 import { newId } from './drafts.ts';
-import { isRentalTask, phaseLabels, phaseOf, type RentalPhase } from './rental-journey.ts';
+import {
+  contractBlockReason, isLocalAppointment, isOccupancyPhase, isRentalTask, normalizeHouse,
+  pendingContractCount, phaseLabels, phaseOf, phaseStages, stageOf, type HouseStage, type RentalPhase,
+} from './rental-journey.ts';
 import {
   attentionLevels, comparisons, contractCategories, evidenceKinds,
   type ContractEvidenceContext, type ContractInput, type ContractItem, type ContractItemDraft, type ContractVersion, type Quote, type Verification,
@@ -43,8 +48,8 @@ type Transaction<M extends Mode> = IDBPTransaction<ViewingDatabase, typeof store
 type Write = Transaction<'readwrite'>;
 
 export function openViewingDatabase() {
-  return openDB<ViewingDatabase>(databaseName, 5, {
-    upgrade(db, oldVersion, _newVersion, tx) {
+  return openDB<ViewingDatabase>(databaseName, 6, {
+    async upgrade(db, oldVersion, _newVersion, tx) {
       if (oldVersion < 1) {
         db.createObjectStore('houses', { keyPath: 'id' });
         db.createObjectStore('visits', { keyPath: 'id' });
@@ -66,6 +71,15 @@ export function openViewingDatabase() {
         items.createIndex('byPromise', ['houseId', 'versionId', 'promiseId'], { unique: true });
       }
       if (oldVersion < 5) db.createObjectStore('deletedHouses');
+      if (oldVersion < 6) {
+        try {
+          let cursor = await tx.objectStore('houses').openCursor();
+          while (cursor) {
+            await cursor.update(normalizeHouse(cursor.value));
+            cursor = await cursor.continue();
+          }
+        } catch { try { tx.abort(); } catch { /* The failed request already aborted the upgrade. */ } }
+      }
     },
   });
 }
@@ -145,7 +159,7 @@ async function rememberedCheck<M extends Mode>(tx: Transaction<M>, house: House,
 export async function loadView(houseId?: string): Promise<ViewState> {
   return transact('readonly', async tx => {
     const houses = (await tx.objectStore('houses').getAll())
-      .map((house): House => ({ ...house, stage: house.stage ?? '看房中' }))
+      .map(normalizeHouse)
       .sort((a, b) => b.createdAt - a.createdAt);
     const last = await tx.objectStore('locations').get('last');
     const requested = houseId ?? last?.houseId ?? houses[0]?.id;
@@ -224,18 +238,19 @@ async function readDeletionScope<M extends Mode>(tx: Transaction<M>, houseId: st
   };
   // Versions are immutable. Item replies can be appended without changing the question revision.
   const snapshot = JSON.stringify([
-    house.visitId, house.stage, visits.map(v => [v.id, v.endedAt]), keys.contracts,
+    house.visitId, stageOf(house), house.revisitAt, visits.map(v => [v.id, v.endedAt, v.revisitAt]), keys.contracts,
     checks.map(c => [c.id, c.revision]), findings.map(f => [f.id, f.revision]),
     contractItems.map(i => [i.id, i.revision, i.replies?.length ?? 0]), todos.map(t => [t.id, t.revision]),
     analyses.map(a => [a.versionId, a.requestId, a.attemptId, a.status, a.updatedAt, a.accepted.length]),
-    house.rentalPhase, house.rentalTasks, house.rentalBudget, house.roomLayouts, house.lastRoomLayout,
+    house.rentalTasks, house.handoverReceipts, house.rentalBudget, house.decisionCosts, house.roomLayouts, house.lastRoomLayout,
   ]);
   const summary: HouseDeletionSummary = {
     houseId, snapshot, visits: visits.length, checks: checks.length, findings: findings.length,
     photos: findings.filter(f => f.photo).length, contracts: contracts.length,
     segments: contracts.reduce((total, version) => total + version.segments.length, 0),
     analyses: analyses.length, contractItems: contractItems.length, todos: todos.length,
-    rentalPlans: house.rentalPhase || house.rentalBudget || Object.keys(house.rentalTasks ?? {}).length ? 1 : 0,
+    rentalPlans: isOccupancyPhase(phaseOf(house)) || stageOf(house) === '租房准备' || house.revisitAt ||
+      house.rentalBudget || house.handoverReceipts?.length || house.decisionCosts || Object.keys(house.rentalTasks ?? {}).length ? 1 : 0,
     layouts: Object.keys(house.roomLayouts ?? {}).length,
   };
   return { summary, keys };
@@ -314,7 +329,7 @@ export async function loadRoomLayoutHouse(houseId: string): Promise<House> {
   return transact('readonly', async tx => {
     const house = await tx.objectStore('houses').get(houseId);
     if (!house) throw scopeError();
-    return house;
+    return normalizeHouse(house);
   });
 }
 
@@ -328,20 +343,67 @@ function updateRentalPlan(houseId: string, change: (house: House) => Partial<Hou
   });
 }
 
-export function setRentalPhase(houseId: string, next: RentalPhase, expected: RentalPhase) {
-  return updateRentalPlan(houseId, house => {
+export function setRentalPhase(houseId: string, next: RentalPhase, expected: RentalPhase | HouseStage) {
+  return transact('readwrite', async tx => {
+    const houses = tx.objectStore('houses');
+    const house = await houses.get(houseId);
+    if (!house) throw scopeError();
     if (!Object.hasOwn(phaseLabels, next)) throw new Error('请选择租房阶段。');
-    if (house.stage === '已放弃') throw conflictError();
-    const current = phaseOf(house);
-    if (current === next) return;
-    if (current !== expected) throw conflictError();
-    return { rentalPhase: next };
+    const current = stageOf(house);
+    if (current === '已放弃') throw conflictError();
+    if (phaseOf(house) === next) return;
+    const expectedStage = Object.hasOwn(phaseStages, expected) ? phaseStages[expected as RentalPhase] : expected;
+    if (current !== expectedStage) throw conflictError();
+    if (isOccupancyPhase(next)) {
+      const latest = await latestContract(tx, houseId);
+      if (latest) {
+        const items = await tx.objectStore('contractItems').index('byVersion').getAll([houseId, latest.primaryKey]);
+        const count = pendingContractCount(items, latest.primaryKey);
+        if (count) throw new Error(contractBlockReason(count));
+      }
+    }
+    const visit = await tx.objectStore('visits').get(house.visitId);
+    if (!visit || visit.houseId !== house.id) throw scopeError();
+    const stage = next === 'viewing' && visit.endedAt !== undefined ? '待复看' : phaseStages[next];
+    const { revisitAt, ...record } = normalizeHouse(house);
+    await houses.put({ ...record, stage });
+  });
+}
+
+export function setRevisitAppointment(houseId: string, visitId: string, next: string | undefined, expected: string | undefined) {
+  return updateRentalPlan(houseId, house => {
+    if (house.visitId !== visitId || stageOf(house) !== '待复看') throw conflictError();
+    if (next !== undefined && !isLocalAppointment(next)) throw new Error('请填写有效的复看日期和时间。');
+    if (house.revisitAt === next) return;
+    if (house.revisitAt !== expected) throw conflictError();
+    return { revisitAt: next };
+  });
+}
+
+export function setHandoverAccepted(houseId: string, findingId: string, sourceRevision: number, accepted: boolean, expectedRevision: number) {
+  return transact('readwrite', async tx => {
+    const houses = tx.objectStore('houses');
+    const house = await houses.get(houseId);
+    if (!house || typeof accepted !== 'boolean') throw scopeError();
+    if (stageOf(house) !== '刚刚入住') throw conflictError();
+    const receipts = house.handoverReceipts ?? [];
+    const previous = receipts.find(row => row.findingId === findingId && row.sourceRevision === sourceRevision);
+    if (previous?.accepted === accepted && previous.revision === expectedRevision + 1) return;
+    if ((previous?.revision ?? 0) !== expectedRevision) throw conflictError();
+    const finding = await tx.objectStore('findings').get(findingId);
+    if (!finding || finding.houseId !== houseId || finding.revision !== sourceRevision || !isHandoverPromise(finding)) {
+      throw changeError('SourceChangedError', '这条承诺已有更新，请重新核对原话。');
+    }
+    if (accepted === (previous?.accepted ?? false)) return;
+    const check = await readCheck(tx, houseId, finding.visitId, finding.checkId);
+    const receipt = { ...handoverSource(finding, check), accepted, revision: expectedRevision + 1, updatedAt: Date.now() };
+    await houses.put({ ...house, handoverReceipts: [...receipts.filter(row => row !== previous), receipt] });
   });
 }
 
 export function setRentalTask(houseId: string, phase: RentalPhase, taskId: string, done: boolean) {
   return updateRentalPlan(houseId, house => {
-    if (house.stage === '已放弃' || phaseOf(house) !== phase) throw conflictError();
+    if (stageOf(house) === '已放弃' || phaseOf(house) !== phase) throw conflictError();
     if (!isRentalTask(phase, taskId) || typeof done !== 'boolean') throw scopeError();
     const key = phase + '/' + taskId;
     const tasks = { ...house.rentalTasks };
@@ -359,7 +421,7 @@ function sameBudget(a?: RentalBudget, b?: RentalBudget) {
 export function setRentalBudget(houseId: string, budget: RentalBudget, expected: RentalBudget | undefined) {
   return updateRentalPlan(houseId, house => {
     const { rent, deposit, extras } = budget;
-    if (house.stage === '已放弃' || phaseOf(house) !== 'prepare') throw conflictError();
+    if (phaseOf(house) !== 'prepare') throw conflictError();
     if (![rent, deposit, extras].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 9999999)) throw new Error('请输入有效的预算金额。');
     if (sameBudget(house.rentalBudget, budget)) return;
     if (!sameBudget(house.rentalBudget, expected)) throw conflictError();
@@ -400,6 +462,28 @@ export async function addCheck(houseId: string, visitId: string, id: string, tit
       await checks.add({ id, houseId, visitId, title: trimmed, hint: '', order, status: '未查', revision: 1 });
     }
     await remember(tx, houseId, visitId, id);
+  });
+}
+
+export async function saveDecisionCosts(id: string, costs: DecisionCosts, expected?: DecisionCosts) {
+  if (!validCosts(costs)) throw new Error('请填写有效的费用和用量。');
+  await transact('readwrite', async tx => {
+    const houses = tx.objectStore('houses');
+    const house = await houses.get(id);
+    if (!house) throw scopeError();
+    if (sameCosts(house.decisionCosts, costs)) return;
+    if (!sameCosts(house.decisionCosts, expected)) throw conflictError();
+    await houses.put({ ...house, decisionCosts: costs });
+  });
+}
+
+export async function setCheckDefect(check: Check, value: string) {
+  if (value.length > 160) throw new Error('硬伤说明最多 160 字。');
+  await transact('readwrite', async tx => {
+    const current = await requireOpenCheck(tx, check.houseId, check.visitId, check.id);
+    if (current.defect === value) return;
+    if (current.revision !== check.revision) throw conflictError();
+    await tx.objectStore('checks').put({ ...current, defect: value, revision: current.revision + 1 });
   });
 }
 
@@ -479,8 +563,13 @@ async function ensureFollowUp(tx: Write, houseId: string, visitId: string, sourc
   });
 }
 
-export async function finishVisit(houseId: string, visitId: string, decision: Decision, sources: SelectedSource[]): Promise<void> {
+export async function finishVisit(
+  houseId: string, visitId: string, decision: Decision, sources: SelectedSource[], revisitAt?: string, expectedStage?: HouseStage,
+): Promise<void> {
   if (!Object.hasOwn(decisionStages, decision)) throw new Error('请选择离场决定。');
+  if (revisitAt !== undefined && (decision !== '安排复看' || !isLocalAppointment(revisitAt))) {
+    throw new Error('请为「安排复看」填写有效的本地日期和时间。');
+  }
   const selection = new Map(sources.map(({ kind, id, revision }) =>
     [JSON.stringify([kind, id, revision]), { kind, id, revision }] as const));
   const keys = [...selection.keys()].sort();
@@ -489,14 +578,17 @@ export async function finishVisit(houseId: string, visitId: string, decision: De
     if (visit.endedAt !== undefined) {
       // Later additions to the checklist must not change which departure request can be retried.
       const saved = visit.departureSourceKeys;
-      if (decision === visit.decision && saved?.length === keys.length && saved.every((key, i) => key === keys[i])) return;
+      if (decision === visit.decision && visit.revisitAt === revisitAt &&
+          saved?.length === keys.length && saved.every((key, i) => key === keys[i])) return;
       throw conflictError();
     }
     if (house.visitId !== visitId) throw scopeError();
+    const current = stageOf(house);
+    if (current === '已放弃' || isOccupancyPhase(phaseOf(house)) || (expectedStage && current !== expectedStage)) throw conflictError();
     for (const source of selection.values()) await ensureFollowUp(tx, houseId, visitId, source);
     const endedAt = Math.max(Date.now(), visit.createdAt);
-    await tx.objectStore('visits').put({ ...visit, decision, endedAt, departureSourceKeys: keys });
-    await tx.objectStore('houses').put({ ...house, stage: decisionStages[decision] });
+    await tx.objectStore('visits').put({ ...visit, decision, endedAt, revisitAt, departureSourceKeys: keys });
+    await tx.objectStore('houses').put({ ...normalizeHouse(house), stage: decisionStages[decision], revisitAt });
   });
 }
 
@@ -508,7 +600,7 @@ export async function addFollowUp(houseId: string, visitId: string, source: Sour
   });
 }
 
-export async function startRevisit(houseId: string, previousVisitId: string, nextVisitId: string): Promise<void> {
+export async function startRevisit(houseId: string, previousVisitId: string, nextVisitId: string, expectedStage?: HouseStage): Promise<void> {
   if (!nextVisitId || previousVisitId === nextVisitId) throw scopeError();
   await transact('readwrite', async tx => {
     const { house, visit } = await readVisit(tx, houseId, previousVisitId);
@@ -518,7 +610,9 @@ export async function startRevisit(houseId: string, previousVisitId: string, nex
       if (existing.houseId === houseId && existing.previousVisitId === previousVisitId) return;
       throw scopeError();
     }
-    if (house.visitId !== previousVisitId || visit.endedAt === undefined || house.stage === '已放弃') throw conflictError();
+    const stage = stageOf(house);
+    if (house.visitId !== previousVisitId || visit.endedAt === undefined || stage === '已放弃' ||
+        isOccupancyPhase(phaseOf(house)) || (expectedStage && stage !== expectedStage)) throw conflictError();
     const previous = await visitChecks(tx, houseId, previousVisitId);
     if (!previous.length) throw scopeError();
     // Keep the timeline ordered even when two visits share a clock tick or the device clock moves back.
@@ -528,7 +622,8 @@ export async function startRevisit(houseId: string, previousVisitId: string, nex
       ...check, id: newId(), visitId: nextVisitId, status: '未查', revision: 1,
     }));
     for (const check of checks) await tx.objectStore('checks').add(check);
-    await tx.objectStore('houses').put({ ...house, visitId: nextVisitId, stage: '看房中' });
+    const { revisitAt, ...record } = normalizeHouse(house);
+    await tx.objectStore('houses').put({ ...record, visitId: nextVisitId, stage: '看房中' });
     await remember(tx, houseId, nextVisitId, checks[0].id);
   });
 }
@@ -537,9 +632,9 @@ export async function restoreHouse(houseId: string, visitId: string): Promise<vo
   await transact('readwrite', async tx => {
     const { house, visit } = await readVisit(tx, houseId, visitId);
     if (house.visitId !== visitId || visit.decision !== '放弃此房') throw conflictError();
-    if (house.stage === '待复看') return;
-    if (house.stage !== '已放弃') throw conflictError();
-    await tx.objectStore('houses').put({ ...house, stage: '待复看' });
+    if (stageOf(house) === '待复看') return;
+    if (stageOf(house) !== '已放弃') throw conflictError();
+    await tx.objectStore('houses').put({ ...normalizeHouse(house), stage: '待复看' });
   });
 }
 

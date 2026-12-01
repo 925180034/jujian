@@ -8,6 +8,7 @@ async function enterHouse(page: Page, entry: string, name: string) {
   await button(page, entry).click();
   await page.getByLabel('房源简称').fill(name);
   await button(page, '建立档案').click();
+  await expect(details(page)).toHaveCount(0);
 }
 
 async function importPaste(page: Page, text: string) {

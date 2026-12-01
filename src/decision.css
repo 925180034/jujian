@@ -1,0 +1,23 @@
+.decision-guide, .compare-house { border-top: 1px solid var(--border); padding-block: var(--space-3); }
+.decision-guide summary, .archive-more summary { color: var(--accent); cursor: pointer; font-weight: var(--weight-semibold); padding-block: var(--space-2); }
+.decision-guide dl { margin-block: var(--space-2); }
+.decision-guide dt { font-weight: var(--weight-semibold); }
+.decision-guide dd { margin: 0 0 var(--space-2); }
+.decision-guide section, .decision-guide div, .compare-house p { margin-top: var(--space-2); }
+.guide-source { color: var(--muted); font-size: var(--text-caption); }
+.guide-source a { color: var(--accent); }
+.cost-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-3); }
+.evidence-preview { display: block; color: var(--fg-2); overflow-wrap: anywhere; }
+.archive-more { align-self: center; }
+.archive-more summary { min-height: var(--target-min); padding-inline: var(--space-2); font-size: var(--text-label); }
+.archive-more[open] { width: 100%; }
+.archive-more[open] > div { display:flex; flex-wrap:wrap; border-top:1px solid var(--border); }
+.compare-house blockquote { margin: var(--space-2) 0; padding-inline-start: var(--space-3); border-left: 2px solid var(--ornament); overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .archive-entry .archive-actions { justify-content: flex-start; gap: 0; }
+  .archive-actions .text-button, .archive-more summary { padding-inline: 7px; }
+}
+.comparison-table { width:100%; border-collapse: collapse; table-layout:fixed; font-size:var(--text-sm); }
+.comparison-table th, .comparison-table td { border-bottom:1px solid var(--border); padding:var(--space-2); text-align:left; vertical-align:top; overflow-wrap:anywhere; }
+.comparison-table thead { background:var(--surface-sage); color:var(--accent); }
+.comparison-table th:first-child { width:24%; }

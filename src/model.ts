@@ -1,18 +1,15 @@
+import { playbook } from './playbook.ts';
+import type { DecisionCosts } from './decision-model.ts';
 import type { SavedAnalysis } from './analysis-model.ts';
 import type { ContractItem, ContractReply, ContractVersion } from './contract-model.ts';
-import type { RentalPhase } from './rental-journey.ts';
+import type { HouseStage, RentalPhase } from './rental-journey.ts';
+export type { HouseStage } from './rental-journey.ts';
 
-export const checklist = [
-  ['用水与渗漏', '打开水龙头，看看水槽下方和墙角。'],
-  ['噪声与采光', '在卧室关窗听一会儿，记下看房时段。'],
-  ['家电与维修', '试开空调，问清维修联系人和费用。'],
-  ['租金与额外费用', '分别记下月租、押金和另收的费用。'],
-] as const;
+export const checklist = playbook.map(({ title, hint }) => [title, hint] as const);
 
 export type CheckState = '未查' | '已检查' | '待复看';
 export type NoteKind = '现场观察' | '对方承诺';
 export type Decision = '安排复看' | '继续谈' | '放弃此房';
-export type HouseStage = '看房中' | '待复看' | '谈判签约' | '已放弃';
 export const decisionStages: Record<Decision, HouseStage> = {
   安排复看: '待复看', 继续谈: '谈判签约', 放弃此房: '已放弃',
 };
@@ -23,15 +20,32 @@ export interface RoomLayout {
   positions: Record<string, { x: number; y: number; r: number }>;
 }
 export interface RentalBudget { rent: number; deposit: number; extras: number }
+export interface HandoverReceipt {
+  findingId: string;
+  visitId: string;
+  checkId: string;
+  sourceRevision: number;
+  body: string;
+  speaker: string;
+  checkTitle: string;
+  sourceCreatedAt: number;
+  accepted: boolean;
+  revision: number;
+  updatedAt: number;
+}
 export interface House {
   id: string;
   name: string;
   visitId: string;
   createdAt: number;
   stage?: HouseStage;
+  /** Legacy v5 field. New writes use stage. */
   rentalPhase?: RentalPhase;
+  revisitAt?: string;
   rentalTasks?: Record<string, boolean>;
+  handoverReceipts?: HandoverReceipt[];
   rentalBudget?: RentalBudget;
+  decisionCosts?: DecisionCosts;
   roomLayouts?: Partial<Record<LayoutScheme, RoomLayout>>;
   lastRoomLayout?: LayoutScheme;
 }
@@ -43,6 +57,7 @@ export interface Check {
   hint: string;
   order: number;
   status: CheckState;
+  defect?: string;
   revision: number;
 }
 export interface Finding {
@@ -78,6 +93,7 @@ export interface Visit {
   createdAt: number;
   endedAt?: number;
   decision?: Decision;
+  revisitAt?: string;
 }
 export interface SourceRef {
   kind: 'check' | 'finding';
