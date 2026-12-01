@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 async function enterHouse(page: Page, entry: string) {
   await page.goto('/');
+  if (entry === '核对合同') await page.getByText('已经拿到合同？',{exact:true}).click();
   await button(page, entry).click();
   await page.getByLabel('房源简称').fill('明月里');
   await button(page,'建立档案').click();

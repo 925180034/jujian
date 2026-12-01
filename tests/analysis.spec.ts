@@ -13,6 +13,7 @@ const candidates = (page: Page) => page.getByRole('region', { name: '可选自�
 
 async function openHouse(page: Page, entry = '核对合同') {
   await page.goto('/');
+  if (entry === '核对合同') await page.getByText('已经拿到合同？', {exact:true}).click();
   await button(page, entry).click();
   await page.getByLabel('房源简称').fill('岚溪测试房');
   await button(page, '建立档案').click();

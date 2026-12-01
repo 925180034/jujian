@@ -138,5 +138,5 @@ export async function evaluateSamples(samples, config, prices, options = {}) {
       attempts, succeeded: Boolean(reply), ...scores, valid: !!reply && scores.valid, latencyMs: Date.now() - start,
     });
   }
-  return { model: config.model, pricesPerMillionUsd: prices, samples: results, summary: computeMetrics(results) };
+  return { provider: config.provider ?? 'openai', model: config.model, pricesPerMillionUsd: prices, samples: results, summary: computeMetrics(results) };
 }

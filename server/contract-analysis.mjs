@@ -3,14 +3,16 @@ import { AnalysisError, analyzeWithOpenAI, readAnalysisConfig } from './openai-a
 
 export { analyzeWithOpenAI, readAnalysisConfig };
 
-const policyUrl = 'https://developers.openai.com/api/docs/guides/your-data';
-const retention = '本机服务用 HTTPS 发送预览中的材料，仅在内存中暂存候选结果 5 分钟供重试。OpenAI API 默认不使用输入和输出训练模型，组织主动选择共享时例外。本次关闭为蒸馏或评测保存输出。滥用监控日志可能包含输入和输出，默认最多保留 30 天，法律要求或保护服务、第三方免受伤害时可能延长。部分模型的加密提示缓存最多保留 24 小时。';
+import { processingNotice, providerDetails } from './providers.mjs';
 const maxBodyBytes = 256 * 1024;
 const cacheMs = 5 * 60_000;
 
 function serviceInfo(config) {
-  const version = createHash('sha256').update(JSON.stringify(['openai-chat-v1', config.model, retention, policyUrl])).digest('hex').slice(0, 16);
-  return { available: Boolean(config.apiKey), provider: 'OpenAI', model: config.model, retention, policyUrl, policyVersion: version };
+  const provider = providerDetails(config);
+  const policyUrl = provider?.policy || '';
+  const retention = processingNotice(config);
+  const version = createHash('sha256').update(JSON.stringify([provider?.name, config.model, retention, policyUrl])).digest('hex').slice(0, 16);
+  return { available: Boolean(config.apiKey), provider: provider?.name || '未配置', model: config.model, retention, policyUrl, policyVersion: version };
 }
 
 function localOrigin(req) {
@@ -80,13 +82,13 @@ function respond(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-export function createAnalysisMiddleware({ config = readAnalysisConfig(), fetchImpl = fetch, timeoutMs = 45_000, maxConcurrent = 2 } = {}) {
+export function createAnalysisMiddleware({ config = readAnalysisConfig(), fetchImpl = fetch, timeoutMs = 45_000, maxConcurrent = 2, gate } = {}) {
   const info = serviceInfo(config);
   const recent = new Map();
   let calls = [];
   let active = 0;
 
-  async function run(requestId, material) {
+  async function run(requestId, material, device) {
     const fingerprint = createHash('sha256').update(JSON.stringify(material)).digest('hex');
     const entry = recent.get(requestId) ?? { fingerprint };
     if (entry.fingerprint !== fingerprint) throw new AnalysisError(409, '发送内容已变化，请生成新的请求。');
@@ -94,6 +96,7 @@ export function createAnalysisMiddleware({ config = readAnalysisConfig(), fetchI
     const now = Date.now();
     calls = calls.filter(time => now - time < 60_000);
     if (active >= maxConcurrent || calls.length >= 12) throw new AnalysisError(429, '分析请求较多，请稍后重试。');
+    gate?.reserve(device);
     clearTimeout(entry.expiry);
     calls.push(now);
     active++;
@@ -115,17 +118,19 @@ export function createAnalysisMiddleware({ config = readAnalysisConfig(), fetchI
   return async function analysisMiddleware(req, res, next) {
     if (req.url?.split('?')[0] !== '/api/contract-analysis') return next();
     try {
-      const origin = localOrigin(req);
+      const origin = gate ? gate.origin(req) : localOrigin(req);
       if (req.method === 'GET') {
-        if (origin && req.headers.origin && req.headers.origin !== origin) throw new AnalysisError(403, '请从本机同源页面查询服务。');
+        if (origin && req.headers.origin && req.headers.origin !== origin) throw new AnalysisError(403, '请从同源页面查询服务。');
+        if (gate && origin && info.available) gate.identify(req,res);
         return respond(res, 200, { ...info, available: info.available && Boolean(origin) });
       }
       if (req.method !== 'POST') throw new AnalysisError(405, '此接口支持查询状态和提交分析。');
-      if (!origin || req.headers.origin !== origin) throw new AnalysisError(403, '仅接受本机同源页面的分析请求。');
+      if (!origin || req.headers.origin !== origin) throw new AnalysisError(403, '仅接受指定同源页面的分析请求。');
       if (!info.available) throw new AnalysisError(503, '自动分析服务未启用。');
       const body = await readBody(req);
       const material = materialFrom(body, info.policyVersion);
-      const result = await run(body.requestId, material);
+      const device = gate?.identify(req,res);
+      const result = await run(device ? device + '/' + body.requestId : body.requestId, material, device);
       respond(res, 200, { requestId: body.requestId, ...result });
     } catch (error) {
       const safe = error instanceof AnalysisError ? error : new AnalysisError(500, '自动分析暂时不可用。');

@@ -1,12 +1,17 @@
-import { attentionLevels, comparisons, contractCategories, evidenceKinds, type ContractItem, type ContractItemDraft, type ContractVersion, type Quote } from './contract-model.ts';
+import {validEvidence, type TenancyEvidence} from './core/tenancy-evidence.ts';
+import { validateContract } from './contract-input.ts';
+import { wordWarningLabels, attentionLevels, comparisons, contractCategories, evidenceKinds, type ContractItem, type ContractItemDraft, type ContractVersion, type Quote } from './contract-model.ts';
 import type { Check, Finding, FollowUp, House, Visit } from './model.ts';
 import type { SavedAnalysis } from './analysis-model.ts';
 import { validCosts } from './decision-model.ts';
+import { validGuideProfile } from './playbook.ts';
+import { validMeasuredRooms } from './core/measured-room.ts';
 import type { PackedFile } from './archive-files.ts';
 import { isLocalAppointment, isRentalTask, phaseLabels, stageLabels, stageOf, type RentalPhase } from './rental-journey.ts';
 
 export interface ArchiveData<Attachment = Blob> {
   house: House;
+  tenancyEvidence: TenancyEvidence<Attachment>[];
   visits: (Visit & { previousVisitId?: string; departureSourceKeys?: string[] })[];
   checks: Check[];
   findings: (Omit<Finding, 'photo'> & { photo?: Attachment })[];
@@ -59,18 +64,22 @@ const receipt = shape({ findingId: id, visitId: id, checkId: id, sourceRevision:
 const house = shape({
   id, name: nonempty, visitId: id, createdAt: timestamp, stage: optional(oneOf(...stageLabels)), rentalPhase: optional(oneOf(...Object.keys(phaseLabels))),
   revisitAt: optional(appointment), rentalTasks: optional(tasks), rentalBudget: optional(shape({ rent: budget, deposit: budget, extras: budget })),
-  handoverReceipts: optional(array(receipt)), decisionCosts: optional(validCosts), roomLayouts: optional(shape({ reading: optional(layout), flow: optional(layout) })),
+  handoverReceipts: optional(array(receipt)), decisionCosts: optional(validCosts), guideProfile: optional(validGuideProfile), measuredRooms: optional(validMeasuredRooms),
+  roomLayouts: optional(shape({ reading: optional(layout), flow: optional(layout) })),
   lastRoomLayout: optional(oneOf('reading', 'flow')),
 });
+const reading: Rule = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 99999999;
 const fields = {
+  tenancyEvidence: shape({id, houseId: id, phase: oneOf('movein','leaving'), place: nonempty, note: text, at: timestamp,
+    water: optional(reading), power: optional(reading), deposit: optional(reading), photo: optional(packedFile)}),
   visits: shape({ id, houseId: id, createdAt: timestamp, endedAt: optional(timestamp), decision: optional(oneOf('安排复看', '继续谈', '放弃此房')),
     previousVisitId: optional(id), departureSourceKeys: optional(array(text)), revisitAt: optional(appointment) }),
   checks: shape({ id, houseId: id, visitId: id, title: nonempty, hint: text, order: natural,
     status: oneOf('未查', '已检查', '待复看'), revision: positive, defect: optional(v => typeof v === 'string' && v.length <= 160) }),
   findings: shape({ id, houseId: id, visitId: id, checkId: id, kind: noteKind, body: nonempty, speaker: text,
     photo: optional(packedFile), revision: positive, createdAt: timestamp, updatedAt: timestamp }),
-  contracts: shape({ id, houseId: id, number: positive, createdAt: timestamp, source: oneOf('paste', 'pdf'), scope,
-    segments: array(shape({ id, text: nonempty, page: optional(positive) })), filename: optional(text), originalFile: optional(packedFile),
+  contracts: shape({ id, houseId: id, number: positive, createdAt: timestamp, source: oneOf('paste', 'pdf', 'docx', 'image'), scope, wordWarnings: optional(array(oneOf(...Object.keys(wordWarningLabels)))),
+    segments: array(shape({ id, text: nonempty, page: optional(positive), transcription: optional(oneOf('ocr', 'manual')), reviewed: optional(bool) })), filename: optional(text), originalFile: optional(packedFile),
     pageCount: optional(positive), failedPages: optional(array(shape({ page: positive, reason: nonempty }))) }),
   contractItems: shape({ ...draftFields, id, houseId: id, versionId: id, revision: positive, contentRevision: optional(positive),
     promiseText: optional(text), promiseSpeaker: optional(text), sourceVisitId: optional(id), sourceCreatedAt: optional(timestamp), sourceCheckTitle: optional(text),
@@ -112,6 +121,8 @@ export function validateData(value: unknown): asserts value is ArchiveData<Packe
   for (const rows of Object.keys(fields) as (keyof typeof fields)[]) {
     requireValid(data[rows].every(row => row.houseId === h.id), '房屋归属');
   }
+  keyed(data.tenancyEvidence, row => row.id, '交接记录');
+  requireValid(data.tenancyEvidence.every(validEvidence), '交接记录内容');
   const visits = keyed(data.visits, v => v.id, '到访');
   const checks = keyed(data.checks, c => c.id, '检查项');
   const findings = keyed(data.findings, f => f.id, '现场记录');
@@ -149,18 +160,7 @@ export function validateData(value: unknown): asserts value is ArchiveData<Packe
     if (r.sourceRevision === f.revision) requireValid(f.kind === '对方承诺' && r.body === f.body && r.speaker === f.speaker, '交接承诺原话');
   }
   const segments = new Map(data.contracts.map(v => [v.id, keyed(v.segments, s => s.id, '合同段落')]));
-  for (const v of contracts.values()) {
-    requireValid(v.segments.length, '可读原文');
-    if (v.source === 'paste') {
-      requireValid(!v.originalFile && !v.pageCount && !v.failedPages?.length && v.scope !== 'partial' && v.segments.every(s => !s.page), '粘贴合同');
-    } else {
-      const read = new Set(v.segments.map(s => s.page));
-      const failed = v.failedPages ?? [];
-      requireValid(v.originalFile && v.pageCount && v.segments.every(s => s.page && s.page <= v.pageCount!) &&
-        failed.every(f => f.page <= v.pageCount! && !read.has(f.page)) && new Set(failed.map(f => f.page)).size === failed.length &&
-        read.size + failed.length === v.pageCount && (v.scope === 'partial') === !!failed.length, 'PDF 原件与页码');
-    }
-  }
+  for (const version of contracts.values()) validateContract(version);
 
   function checkQuote(versionId: string, q?: Quote) {
     if (!q) return;

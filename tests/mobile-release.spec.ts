@@ -1,3 +1,4 @@
+import { prepareOffline } from './prepare-offline';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,6 +46,7 @@ test('移动触屏仿真：限速记录、离线选 PDF 和核实、浏览器重
     let page = context.pages()[0];
     await page.goto('/');
     await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    await prepareOffline(page, 'PDF');
     expect(await page.evaluate(() => navigator.maxTouchPoints)).toBeGreaterThan(0);
     const session = await context.newCDPSession(page);
     const { product } = await session.send('Browser.getVersion');

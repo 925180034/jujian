@@ -1,9 +1,11 @@
+import { docxMime } from './contract-model.ts';
+
 // Files are embedded as data, so a backup remains portable without any browser storage.
 export const maxBackupBytes = 64 * 1024 * 1024;
 const maxAttachmentBytes = 40 * 1024 * 1024;
 const chunkSize = 24 * 1024; // Divisible by three, so base64 chunks concatenate without padding.
 export interface PackedFile { type: string; size: number; base64: string; crc32: string }
-type Kind = 'photo' | 'pdf';
+type Kind = 'photo' | 'pdf' | 'docx';
 
 const table = Uint32Array.from({ length: 256 }, (_, value) => {
   for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
@@ -16,10 +18,34 @@ function checksum(bytes: Uint8Array) {
   return ((value ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
 }
 
+// Inspect ZIP directory names without loading the optional Word parser during backup or restore.
+function wordPackage(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const limit = Math.max(0, bytes.length - 65557);
+  for (let end = bytes.length - 22; end >= limit; end--) {
+    if (view.getUint32(end, true) !== 0x06054b50) continue;
+    let at = view.getUint32(end + 16, true);
+    let main = false, types = false;
+    const count = view.getUint16(end + 10, true);
+    for (let index = 0; index < count; index++) {
+      if (at + 46 > end || view.getUint32(at, true) !== 0x02014b50) return false;
+      const length = view.getUint16(at + 28, true);
+      const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + length));
+      main ||= name === 'word/document.xml';
+      types ||= name === '[Content_Types].xml';
+      at += 46 + length + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+    }
+    return at <= end && main && types;
+  }
+  return false;
+}
+
 function contentType(bytes: Uint8Array, kind: Kind) {
   if (kind === 'pdf') {
     // PDF readers allow a short preamble before the header.
     if (String.fromCharCode(...bytes.subarray(0, 1024)).includes('%PDF-')) return 'application/pdf';
+  } else if (kind === 'docx') {
+    if (wordPackage(bytes)) return docxMime;
   } else {
     if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
     if ([137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => bytes[i] === n)) return 'image/png';
@@ -32,6 +58,7 @@ function contentType(bytes: Uint8Array, kind: Kind) {
 function verifyType(type: string, bytes: Uint8Array, kind: Kind) {
   const detected = contentType(bytes, kind);
   if (type && type !== detected && type !== 'application/octet-stream' &&
+      !(kind === 'docx' && ['application/zip', 'application/x-zip-compressed'].includes(type)) &&
       !(kind === 'pdf' && type === 'application/x-pdf') &&
       !(detected === 'image/jpeg' && type === 'image/jpg')) throw new Error('附件类型与文件内容不符。');
   return detected;
@@ -69,4 +96,14 @@ export function decodeFile(file: PackedFile, kind: Kind) {
   if (offset !== bytes.length || checksum(bytes) !== file.crc32) throw new Error('附件校验失败，请重新选择完整的备份。');
   verifyType(file.type, bytes, kind);
   return new Blob([bytes], { type: file.type });
+}
+
+export function originalKind(source: 'paste' | 'docx' | 'pdf' | 'image'): Kind {
+  if (source === 'paste') throw new Error('粘贴文字没有附件。');
+  return source === 'image' ? 'photo' : source;
+}
+
+export async function checkImageFile(file: File) {
+  try { verifyType(file.type, new Uint8Array(await file.slice(0, 12).arrayBuffer()), 'photo'); }
+  catch { throw new Error('请选择 JPG、PNG 或 WebP 合同图片。'); }
 }

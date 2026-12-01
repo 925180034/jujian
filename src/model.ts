@@ -1,5 +1,6 @@
-import { playbook } from './playbook.ts';
+import { playbook, type GuideProfile } from './playbook.ts';
 import type { DecisionCosts } from './decision-model.ts';
+import type { MeasuredRoom } from './core/measured-room.ts';
 import type { SavedAnalysis } from './analysis-model.ts';
 import type { ContractItem, ContractReply, ContractVersion } from './contract-model.ts';
 import type { HouseStage, RentalPhase } from './rental-journey.ts';
@@ -46,6 +47,8 @@ export interface House {
   handoverReceipts?: HandoverReceipt[];
   rentalBudget?: RentalBudget;
   decisionCosts?: DecisionCosts;
+  guideProfile?: GuideProfile;
+  measuredRooms?: MeasuredRoom[];
   roomLayouts?: Partial<Record<LayoutScheme, RoomLayout>>;
   lastRoomLayout?: LayoutScheme;
 }

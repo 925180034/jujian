@@ -14,19 +14,31 @@ export function historicalTodo(todo: { versionId?: string }, currentVersionId?: 
   return todo.versionId !== undefined && todo.versionId !== currentVersionId;
 }
 
+export const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const wordWarningLabels = {
+  revisions: '文档含修订。正文采用插入后的文字，省略删除和移出内容，请核对原件中的修订。',
+  embedded: '图片、印章、文本框及嵌入附件中的内容未提取。',
+  ancillary: '页眉、页脚、批注、脚注或尾注未提取。',
+  layout: '编号、域、合并单元格或其他复杂排版可能影响文字含义，请对照原件。',
+};
+export type WordWarning = keyof typeof wordWarningLabels;
+
 export interface ContractSegment {
   id: string;
   text: string;
   page?: number;
+  transcription?: 'ocr' | 'manual';
+  reviewed?: boolean;
 }
 
 export interface ContractInput {
-  source: 'paste' | 'pdf';
+  source: 'paste' | 'pdf' | 'docx' | 'image';
   scope: 'full' | 'excerpt' | 'partial';
   segments: ContractSegment[];
   filename?: string;
   originalFile?: Blob;
   pageCount?: number;
+  wordWarnings?: WordWarning[];
   failedPages?: { page: number; reason: string }[];
 }
 

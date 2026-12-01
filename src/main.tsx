@@ -2,6 +2,8 @@ import { createRoot } from 'react-dom/client';
 import '../design-systems/jujian/tokens.css';
 import './style.css';
 import App from './App';
+import { OfflineTools, OfflineUpdateNotice } from './OfflineTools';
+import { registerOffline } from './offline-client';
 import { isDemo } from './storage-context';
 
 const root = createRoot(document.getElementById('root')!);
@@ -20,15 +22,11 @@ async function start() {
   }
   root.render(<>
     {isDemo && <aside className="demo-notice">模拟房屋档案 · 修改保存在此演示中 <a href="./">打开我的档案</a></aside>}
+    <OfflineUpdateNotice/>
     <App />
+    <OfflineTools/>
   </>);
 }
 void start();
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Local records are available even if the platform disallows offline loading.
-    });
-  });
-}
+void registerOffline();

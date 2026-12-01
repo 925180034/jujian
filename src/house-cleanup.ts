@@ -11,7 +11,7 @@ export const pendingKey = storagePrefix + 'visit.tab.pending-name.v1';
 
 export function draftHouseId(key: string) {
   if (!key.startsWith(storagePrefix)) return;
-  const match = /^(?:draft|reply\.draft)\.v1\/([^/]+)\//.exec(key.slice(storagePrefix.length));
+  const match = /^(?:draft|reply\.draft|capture\.draft)\.v1\/([^/]+)\//.exec(key.slice(storagePrefix.length));
   if (!match) return;
   try { return decodeURIComponent(match[1]); } catch { return; }
 }

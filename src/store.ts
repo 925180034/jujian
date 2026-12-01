@@ -1,7 +1,12 @@
+import {sameBlob} from './platform/blob.ts';
+import { validateContract } from './contract-input.ts';
+import { segmentLabel } from './contract-scope.ts';
 import { sameCosts, validCosts, type DecisionCosts } from './decision-model.ts';
+import { sameGuideProfile, validGuideProfile, type GuideProfile } from './playbook.ts';
+import { validRoomInput, sameMeasuredRoom, type RoomInput, type MeasuredRoom } from './core/measured-room.ts';
 import type { AnalysisSources, AnalysisResult, SavedAnalysis } from './analysis-model.ts';
-import { openDB, type DBSchema, type IDBPTransaction } from 'idb';
-import { databaseName } from './storage-context.ts';
+import { houseRecordStores, transact, type Mode, type Transaction, type Write } from './platform/viewing-database.ts';
+export {openViewingDatabase} from './platform/viewing-database.ts';
 import { handoverSource, isHandoverPromise } from './handover.ts';
 import { newId } from './drafts.ts';
 import {
@@ -16,92 +21,6 @@ import {
   checklist, decisionStages, type Check, type CheckState, type Decision, type Finding, type FindingInput,
   type FollowUp, type House, type LayoutScheme, type RentalBudget, type RoomLayout, type SelectedSource, type SourceRef, type Visit, type ViewState,
 } from './model.ts';
-
-interface Location {
-  houseId: string;
-  visitId: string;
-  checkId: string;
-}
-
-interface StoredVisit extends Visit {
-  departureSourceKeys?: string[];
-  previousVisitId?: string;
-}
-
-interface ViewingDatabase extends DBSchema {
-  deletedHouses: { key: string; value: string };
-  analyses: { key: string; value: SavedAnalysis; indexes: { byHouse: string } };
-  houses: { key: string; value: House };
-  visits: { key: string; value: StoredVisit; indexes: { byHouse: string } };
-  checks: { key: string; value: Check; indexes: { byVisit: [string, string] } };
-  findings: { key: string; value: Finding; indexes: { byVisit: [string, string] } };
-  locations: { key: string; value: Location };
-  todos: { key: string; value: FollowUp; indexes: { byHouse: string; bySource: [string, string, string] } };
-  contracts: { key: string; value: ContractVersion; indexes: { byNumber: [string, number] } };
-  contractItems: { key: string; value: ContractItem; indexes: { byVersion: [string, string]; byPromise: [string, string, string] } };
-}
-
-const houseRecordStores = ['visits', 'checks', 'findings', 'todos', 'contracts', 'contractItems', 'analyses'] as const;
-const stores = ['houses', 'locations', 'deletedHouses', ...houseRecordStores] as const;
-type Mode = 'readonly' | 'readwrite';
-type Transaction<M extends Mode> = IDBPTransaction<ViewingDatabase, typeof stores, M>;
-type Write = Transaction<'readwrite'>;
-
-export function openViewingDatabase() {
-  return openDB<ViewingDatabase>(databaseName, 6, {
-    async upgrade(db, oldVersion, _newVersion, tx) {
-      if (oldVersion < 1) {
-        db.createObjectStore('houses', { keyPath: 'id' });
-        db.createObjectStore('visits', { keyPath: 'id' });
-        db.createObjectStore('checks', { keyPath: 'id' }).createIndex('byVisit', ['houseId', 'visitId']);
-        db.createObjectStore('findings', { keyPath: 'id' }).createIndex('byVisit', ['houseId', 'visitId']);
-        db.createObjectStore('locations');
-      }
-      if (oldVersion < 2) {
-        tx.objectStore('visits').createIndex('byHouse', 'houseId');
-        const todos = db.createObjectStore('todos', { keyPath: 'id' });
-        todos.createIndex('byHouse', 'houseId');
-        todos.createIndex('bySource', ['houseId', 'source.kind', 'source.id'], { unique: true });
-      }
-      if (oldVersion < 4) db.createObjectStore('analyses', { keyPath: 'versionId' }).createIndex('byHouse', 'houseId');
-      if (oldVersion < 3) {
-        db.createObjectStore('contracts', { keyPath: 'id' }).createIndex('byNumber', ['houseId', 'number'], { unique: true });
-        const items = db.createObjectStore('contractItems', { keyPath: 'id' });
-        items.createIndex('byVersion', ['houseId', 'versionId']);
-        items.createIndex('byPromise', ['houseId', 'versionId', 'promiseId'], { unique: true });
-      }
-      if (oldVersion < 5) db.createObjectStore('deletedHouses');
-      if (oldVersion < 6) {
-        try {
-          let cursor = await tx.objectStore('houses').openCursor();
-          while (cursor) {
-            await cursor.update(normalizeHouse(cursor.value));
-            cursor = await cursor.continue();
-          }
-        } catch { try { tx.abort(); } catch { /* The failed request already aborted the upgrade. */ } }
-      }
-    },
-  });
-}
-
-async function transact<M extends Mode, T>(mode: M, work: (tx: Transaction<M>) => Promise<T>): Promise<T> {
-  const db = await openViewingDatabase();
-  try {
-    const tx = db.transaction(stores, mode);
-    try {
-      const value = await work(tx);
-      await tx.done;
-      return value;
-    } catch (error) {
-      // A synchronous exception (for example while cloning a Blob) must also undo earlier writes.
-      try { tx.abort(); } catch { /* The transaction may already have aborted. */ }
-      await tx.done.catch(() => {});
-      throw error;
-    }
-  } finally {
-    db.close();
-  }
-}
 
 function scopeError() {
   return new Error('房屋、到访或检查项已变更，请重新打开这套房。');
@@ -207,6 +126,7 @@ export interface HouseDeletionSummary {
   checks: number;
   findings: number;
   photos: number;
+  handoverEntries: number;
   contracts: number;
   segments: number;
   analyses: number;
@@ -222,7 +142,7 @@ async function readDeletionScope<M extends Mode>(tx: Transaction<M>, houseId: st
   // All second components in these compound indexes are strings or numbers, which sort before arrays.
   // Scoping the index itself also finds children left without a parent visit or version.
   const range = IDBKeyRange.bound([houseId], [houseId, []], false, true);
-  const [visits, checks, findings, contracts, contractItems, analyses, todos] = await Promise.all([
+  const [visits, checks, findings, contracts, contractItems, analyses, todos, tenancyEvidence] = await Promise.all([
     tx.objectStore('visits').index('byHouse').getAll(houseId),
     tx.objectStore('checks').index('byVisit').getAll(range),
     tx.objectStore('findings').index('byVisit').getAll(range),
@@ -230,9 +150,10 @@ async function readDeletionScope<M extends Mode>(tx: Transaction<M>, houseId: st
     tx.objectStore('contractItems').index('byVersion').getAll(range),
     tx.objectStore('analyses').index('byHouse').getAll(houseId),
     tx.objectStore('todos').index('byHouse').getAll(houseId),
+    tx.objectStore('tenancyEvidence').index('byHouse').getAll(houseId),
   ]);
   const keys = {
-    visits: visits.map(v => v.id), checks: checks.map(c => c.id), findings: findings.map(f => f.id),
+    tenancyEvidence: tenancyEvidence.map(row => row.id), visits: visits.map(v => v.id), checks: checks.map(c => c.id), findings: findings.map(f => f.id),
     contracts: contracts.map(v => v.id), contractItems: contractItems.map(item => item.id),
     analyses: analyses.map(a => a.versionId), todos: todos.map(t => t.id),
   };
@@ -242,16 +163,17 @@ async function readDeletionScope<M extends Mode>(tx: Transaction<M>, houseId: st
     checks.map(c => [c.id, c.revision]), findings.map(f => [f.id, f.revision]),
     contractItems.map(i => [i.id, i.revision, i.replies?.length ?? 0]), todos.map(t => [t.id, t.revision]),
     analyses.map(a => [a.versionId, a.requestId, a.attemptId, a.status, a.updatedAt, a.accepted.length]),
-    house.rentalTasks, house.handoverReceipts, house.rentalBudget, house.decisionCosts, house.roomLayouts, house.lastRoomLayout,
+    house.rentalTasks, house.handoverReceipts, house.rentalBudget, house.decisionCosts, house.guideProfile,
+    keys.tenancyEvidence, house.roomLayouts, house.lastRoomLayout, house.measuredRooms,
   ]);
   const summary: HouseDeletionSummary = {
     houseId, snapshot, visits: visits.length, checks: checks.length, findings: findings.length,
-    photos: findings.filter(f => f.photo).length, contracts: contracts.length,
+    handoverEntries: tenancyEvidence.length, photos: findings.filter(f => f.photo).length + tenancyEvidence.filter(row => row.photo).length, contracts: contracts.length,
     segments: contracts.reduce((total, version) => total + version.segments.length, 0),
     analyses: analyses.length, contractItems: contractItems.length, todos: todos.length,
     rentalPlans: isOccupancyPhase(phaseOf(house)) || stageOf(house) === '租房准备' || house.revisitAt ||
-      house.rentalBudget || house.handoverReceipts?.length || house.decisionCosts || Object.keys(house.rentalTasks ?? {}).length ? 1 : 0,
-    layouts: Object.keys(house.roomLayouts ?? {}).length,
+      house.rentalBudget || house.handoverReceipts?.length || house.decisionCosts || house.guideProfile || Object.keys(house.rentalTasks ?? {}).length ? 1 : 0,
+    layouts: Object.keys(house.roomLayouts ?? {}).length + (house.measuredRooms?.length ?? 0),
   };
   return { summary, keys };
 }
@@ -286,16 +208,18 @@ export function deleteHouse(houseId: string, expectedSummary: HouseDeletionSumma
   });
 }
 
-export async function createHouse(id: string, visitId: string, name: string): Promise<void> {
+export async function createHouse(id: string, visitId: string, name: string, profile?: GuideProfile): Promise<void> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('请填写房源简称。');
   if (!id || !visitId) throw scopeError();
+  if (profile !== undefined && !validGuideProfile(profile)) throw new Error('请核对房型和区域。');
   await transact('readwrite', async tx => {
     if (await tx.objectStore('deletedHouses').getKey(id) !== undefined) throw scopeError();
     const houses = tx.objectStore('houses');
     const existing = await houses.get(id);
     if (existing) {
       if (existing.visitId !== visitId || existing.name !== trimmed) throw scopeError();
+      if (profile && !sameGuideProfile(existing.guideProfile, profile)) throw conflictError();
       await requireOpenVisit(tx, id, visitId);
       const checkId = await rememberedCheck(tx, existing, await visitChecks(tx, id, visitId));
       if (!checkId) throw scopeError();
@@ -304,7 +228,8 @@ export async function createHouse(id: string, visitId: string, name: string): Pr
     }
     if (await tx.objectStore('visits').get(visitId)) throw scopeError();
     const createdAt = Date.now();
-    await houses.add({ id, visitId, name: trimmed, createdAt, stage: '看房中' });
+    await houses.add({ id, visitId, name: trimmed, createdAt, stage: '看房中',
+      ...(profile && Object.keys(profile).length ? { guideProfile: profile } : {}) });
     await tx.objectStore('visits').add({ id: visitId, houseId: id, createdAt });
     const checks = checklist.map(([title, hint], order): Check => ({
       id: visitId + '/' + order, houseId: id, visitId, title, hint, order, status: '未查', revision: 1,
@@ -429,6 +354,23 @@ export function setRentalBudget(houseId: string, budget: RentalBudget, expected:
   });
 }
 
+export function saveMeasuredRoom(houseId: string, input: RoomInput, expectedRevision: number): Promise<MeasuredRoom> {
+  if (!validRoomInput(input)) throw new Error('请填写房间和各物件的名称、尺寸与摆放位置，尺寸精确到 0.1 厘米。');
+  return transact('readwrite', async tx => {
+    const houses = tx.objectStore('houses');
+    const house = await houses.get(houseId);
+    if (!house) throw scopeError();
+    const rooms = house.measuredRooms ?? [];
+    const before = rooms.find(r => r.id === input.id);
+    if (before && sameMeasuredRoom(before, input)) return before;
+    if ((before?.revision ?? 0) !== expectedRevision) throw conflictError();
+    if (!before && rooms.length >= 100) throw new Error('这套房已保存 100 个实测房间。');
+    const room = { ...input, revision: expectedRevision + 1 };
+    await houses.put({ ...house, measuredRooms: before ? rooms.map(r => r.id === before.id ? room : r) : [...rooms, room] });
+    return room;
+  });
+}
+
 export function saveRoomLayout(houseId: string, scheme: LayoutScheme, record: RoomLayout, expectedTime: number | null) {
   return updateRentalPlan(houseId, house => {
     const ids = ['bed', 'wardrobe', 'desk', 'table'];
@@ -466,7 +408,7 @@ export async function addCheck(houseId: string, visitId: string, id: string, tit
 }
 
 export async function saveDecisionCosts(id: string, costs: DecisionCosts, expected?: DecisionCosts) {
-  if (!validCosts(costs)) throw new Error('请填写有效的费用和用量。');
+  if (!validCosts(costs)) throw new Error('请核对费用和月数。首期月数不能超过租期，提前退租时已住月数须小于租期。');
   await transact('readwrite', async tx => {
     const houses = tx.objectStore('houses');
     const house = await houses.get(id);
@@ -474,6 +416,18 @@ export async function saveDecisionCosts(id: string, costs: DecisionCosts, expect
     if (sameCosts(house.decisionCosts, costs)) return;
     if (!sameCosts(house.decisionCosts, expected)) throw conflictError();
     await houses.put({ ...house, decisionCosts: costs });
+  });
+}
+
+export async function saveGuideProfile(id: string, profile: GuideProfile, expected?: GuideProfile) {
+  if (!validGuideProfile(profile)) throw new Error('请核对房型和区域。');
+  await transact('readwrite', async tx => {
+    const houses = tx.objectStore('houses');
+    const house = await houses.get(id);
+    if (!house) throw scopeError();
+    if (sameGuideProfile(house.guideProfile, profile)) return;
+    if (!sameGuideProfile(house.guideProfile, expected)) throw conflictError();
+    await houses.put({ ...house, guideProfile: Object.keys(profile).length ? profile : undefined });
   });
 }
 
@@ -500,13 +454,7 @@ export async function setStatus(check: Check, status: CheckState): Promise<void>
   });
 }
 
-async function sameBlob(stored?: Blob, submitted?: Blob) {
-  if (!stored || !submitted) return stored === submitted;
-  if (stored.type !== submitted.type || stored.size !== submitted.size) return false;
-  const [first, second] = await Promise.all([stored.arrayBuffer(), submitted.arrayBuffer()]);
-  const other = new Uint8Array(second);
-  return new Uint8Array(first).every((value, index) => value === other[index]);
-}
+
 
 export async function saveFinding(input: FindingInput, expectedRevision: number): Promise<void> {
   const body = input.body.trim();
@@ -531,6 +479,31 @@ export async function saveFinding(input: FindingInput, expectedRevision: number)
   // Blob reads are asynchronous and would let an IndexedDB transaction close.
   // A matching retry is read-only, so compare its immutable snapshot after completion.
   if (retry && !await sameBlob(retry.photo, input.photo)) throw conflictError();
+}
+
+/** Confirm a reviewed dictation as one atomic set of ordinary field notes. */
+export async function saveFieldNotes(houseId: string, visitId: string,
+  rows: Pick<FindingInput, 'id' | 'body' | 'kind' | 'checkId' | 'speaker'>[]) {
+  if (!rows.length || rows.length > 60 || new Set(rows.map(r => r.id)).size !== rows.length) throw scopeError();
+  await transact('readwrite', async tx => {
+    const now = Date.now();
+    const findings = tx.objectStore('findings');
+    for (const row of rows) {
+      const body = row.body.trim();
+      if (!row.id || !body || body.length > 16000 || !['对方承诺','现场观察'].includes(row.kind)) throw new Error('请核对每条原话和分类。');
+      await requireOpenCheck(tx, houseId, visitId, row.checkId);
+      const existing = await findings.get(row.id);
+      const speaker = row.kind === '对方承诺' ? row.speaker.trim() : '';
+      if (existing) {
+        if (existing.revision !== 1 || existing.houseId !== houseId || existing.visitId !== visitId ||
+          existing.checkId !== row.checkId || existing.body !== body || existing.speaker !== speaker ||
+          existing.kind !== row.kind || existing.photo) throw conflictError();
+      } else {
+        await findings.add({id: row.id, checkId: row.checkId, houseId, visitId, body, speaker,
+          kind: row.kind, revision: 1, createdAt: now, updatedAt: now});
+      }
+    }
+  });
 }
 
 async function sourceText(tx: Write, houseId: string, visitId: string, source: SourceRef) {
@@ -683,39 +656,14 @@ export async function appendReply(houseId: string, todoId: string, replyId: stri
   });
 }
 
-function validateContract(input: ContractInput) {
-  const { source, scope, segments, pageCount, failedPages = [] } = input;
-  if (!segments.length || segments.some(s => !s.id || !s.text.trim()) ||
-      new Set(segments.map(s => s.id)).size !== segments.length) {
-    throw new Error('请提供带有唯一段落位置的可读合同文字。');
-  }
-  if (source === 'paste') {
-    if ((scope !== 'full' && scope !== 'excerpt') || segments.some(s => s.page !== undefined) ||
-        pageCount !== undefined || failedPages.length || input.originalFile) {
-      throw new Error('请确认粘贴合同的段落和核对范围。');
-    }
-    return;
-  }
-  if (source !== 'pdf' || !pageCount || !Number.isSafeInteger(pageCount) || pageCount < 1 ||
-      !input.originalFile || !['full', 'excerpt', 'partial'].includes(scope)) {
-    throw new Error('请重新选择 PDF 并确认可读取的页码。');
-  }
-  const pageInRange = (page: number | undefined) => page !== undefined && Number.isInteger(page) && page >= 1 && page <= pageCount;
-  const read = new Set(segments.map(s => s.page));
-  const failed = new Set(failedPages.map(f => f.page));
-  if (segments.some(s => !pageInRange(s.page)) || failedPages.some(f => !pageInRange(f.page) || !f.reason.trim() || read.has(f.page)) ||
-      failed.size !== failedPages.length || read.size + failed.size !== pageCount || (scope === 'partial') !== (failed.size > 0)) {
-    throw new Error('可读页与未读取页必须覆盖所选 PDF，并与核对范围一致。');
-  }
-}
-
 // Compare immutable import fields in a fixed order, independent of the caller's object layout.
 function sameMaterial(a: ContractInput, b: ContractInput) {
   const failedA = a.failedPages ?? [];
   const failedB = b.failedPages ?? [];
-  return a.source === b.source && a.scope === b.scope && a.filename === b.filename && a.pageCount === b.pageCount &&
+  return (a.wordWarnings ?? []).join(',') === (b.wordWarnings ?? []).join(',') && a.source === b.source && a.scope === b.scope && a.filename === b.filename && a.pageCount === b.pageCount &&
     a.segments.length === b.segments.length && a.segments.every((seg, i) =>
-      seg.id === b.segments[i].id && seg.page === b.segments[i].page && seg.text === b.segments[i].text) &&
+      seg.id === b.segments[i].id && seg.page === b.segments[i].page && seg.text === b.segments[i].text &&
+      seg.transcription === b.segments[i].transcription && seg.reviewed === b.segments[i].reviewed) &&
     failedA.length === failedB.length && failedA.every((f, i) => f.page === failedB[i].page && f.reason === failedB[i].reason);
 }
 
@@ -932,7 +880,7 @@ export async function recordContractReply(
 function contractTodoContext(version: ContractVersion, item: ContractItem) {
   const segments = version.segments;
   const index = item.quote ? segments.findIndex(s => s.id === item.quote?.segmentId) : -1;
-  const location = index < 0 ? undefined : version.source === 'pdf' ? '第 ' + segments[index].page + ' 页' : '第 ' + (index + 1) + ' 段';
+  const location = index < 0 ? undefined : segmentLabel(version, index);
   return ['合同 V' + version.number, item.comparison ?? item.category, location].filter(Boolean).join(' · ');
 }
 

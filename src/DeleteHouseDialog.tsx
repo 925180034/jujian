@@ -61,6 +61,7 @@ export function DeleteHouseDialog({ house, onClose, onDeleted }: {
       <p>永久删除后，这套房的本机资料将无法恢复。</p>
       {summary && <dl className="deletion-counts" aria-label="将删除的资料">
         {categories.map(([key, label, unit]) => <div key={key}><dt>{label}</dt><dd>{summary[key]} {unit}</dd></div>)}
+        {summary.handoverEntries > 0 && <div><dt>入住与退租留档</dt><dd>{summary.handoverEntries} 条</dd></div>}
         {summary.rentalPlans > 0 && <div><dt>租房计划及阶段清单</dt><dd>1 份</dd></div>}
         {summary.layouts > 0 && <div><dt>空间布置方案</dt><dd>{summary.layouts} 份</dd></div>}
       </dl>}

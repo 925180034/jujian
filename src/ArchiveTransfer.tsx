@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { isSealedBackup, sealBackup, unlockBackup } from './core/sealed-backup';
+import { CalendarReminder } from './CalendarReminder';
 import { Dialog } from './Editor';
 import type { House } from './model';
 import { exportHouseBackup, importHouseBackup, inspectHouseBackup } from './archive-transfer';
@@ -8,7 +10,7 @@ import './archive-transfer.css';
 type Action = 'backup' | 'report' | 'restore';
 type Preview = Awaited<ReturnType<typeof inspectHouseBackup>>;
 const choices = [['backup', '完整备份'], ['report', '证据报告'], ['restore', '恢复备份']] as const;
-const sections = [['visits', '到访、检查项与现场记录'], ['photos', '附现场照片'], ['contracts', '合同各版、引文、答复与核实依据'],
+const sections = [['visits', '到访、检查项与现场记录（含交接留档）'], ['photos', '附现场照片'], ['contracts', '合同各版、引文、答复与核实依据'],
   ['fullText', '附全部可读合同原文'], ['todos', '复看待办与沟通答复']] as const;
 function downloadName(houseName: string, report: boolean) {
   const name = houseName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim().slice(0, 64) || '房屋';
@@ -22,7 +24,11 @@ export function ArchiveTransfer({ house, onClose, onRestored }: {
 }) {
   const [action, setAction] = useState<Action>(house ? 'backup' : 'restore');
   const [selected, setSelected] = useState(defaultReportSections);
-  const [file, setFile] = useState<File>();
+  const [file, setFile] = useState<Blob>();
+  const [locked, setLocked] = useState<File>();
+  const [encrypt, setEncrypt] = useState(false);
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
   const [preview, setPreview] = useState<Preview>();
   const [download, setDownload] = useState<{ url: string; name: string }>();
   const [feedback, setFeedback] = useState('');
@@ -49,7 +55,12 @@ export function ArchiveTransfer({ house, onClose, onRestored }: {
     if (!house) return;
     void run(async () => {
       const report = action === 'report';
-      const blob = report ? await exportEvidenceReport(house.id, selected) : await exportHouseBackup(house.id);
+      let blob = report ? await exportEvidenceReport(house.id, selected) : await exportHouseBackup(house.id);
+      if (!report && encrypt) {
+        if (password !== repeat) throw new Error('两次密码不同，请重新核对。');
+        blob = await sealBackup(blob,password);
+        setPassword(''); setRepeat('');
+      }
       const url = URL.createObjectURL(blob);
       const name = downloadName(house.name, report);
       setDownload({ url, name });
@@ -66,6 +77,8 @@ export function ArchiveTransfer({ house, onClose, onRestored }: {
     if (!next) return;
     void run(async () => {
       setPreview(undefined);
+      setPassword(''); setLocked(undefined); setFile(undefined);
+      if (await isSealedBackup(next)) {setLocked(next); return;}
       setFile(next);
       setPreview(await inspectHouseBackup(next));
     });
@@ -84,7 +97,7 @@ export function ArchiveTransfer({ house, onClose, onRestored }: {
     <div className="form-stack archive-transfer">
       {house && <div className="transfer-choices" role="group" aria-label="选择文件用途">
         {choices.map(([value, label]) => <button type="button" key={value} aria-pressed={action === value} disabled={busy}
-          onClick={() => { resetFeedback(); setAction(value); }}>{label}</button>)}
+          onClick={() => { resetFeedback(); setAction(value); setPassword(''); setRepeat(''); setPreview(undefined); setLocked(undefined);setFile(undefined); }}>{label}</button>)}
       </div>}
       {action === 'restore' ? <>
         <label className="field">选择 .jujian 备份文件
@@ -95,6 +108,11 @@ export function ArchiveTransfer({ house, onClose, onRestored }: {
           }}/>
         </label>
         <p className="muted">恢复会加入一套房屋。若本机资料已有修改或已删除该房，当前记录将保留。</p>
+        {locked && !preview && <><label className="field">解锁密码<input type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)}/></label>
+          <button className="secondary-button" disabled={busy || !password} onClick={()=>void run(async()=>{
+            const plain=await unlockBackup(locked,password);
+            setPreview(await inspectHouseBackup(plain));setFile(plain);setPassword('');setLocked(undefined);
+          })}>解锁并查看备份</button></>}
         {preview && <div className="transfer-preview">
           <strong>{preview.name}</strong><p>{preview.visits} 次到访 · {preview.findings} 条现场记录 · {preview.photos} 张照片 · {preview.contracts} 份合同</p>
         </div>}
@@ -114,11 +132,15 @@ export function ArchiveTransfer({ house, onClose, onRestored }: {
             })}
           </fieldset>
         </> : <p>将这套房的已保存记录、照片、合同原件及核实历史存成 .jujian 文件，之后可在本机或另一台设备恢复。未提交的草稿保留在原设备。</p>}
-        <p className="muted">{isReport ? '文件含所选原话、姓名及附件，生成后可自行分享。' : '备份为未加密文件，包含私人资料，请保存到可信位置。'}</p>
+        {!isReport && <><label><input type="checkbox" checked={encrypt} onChange={e=>{setEncrypt(e.target.checked);setPassword('');setRepeat('');resetFeedback();}}/> 用密码加密备份</label>
+          {encrypt && <><label className="field">设置备份密码<input type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
+          <label className="field">重复备份密码<input type="password" autoComplete="new-password" value={repeat} onChange={e=>setRepeat(e.target.value)}/></label></>}</>}
+        <p className="muted">{isReport ? '文件含所选原话、姓名及附件，生成后可自行分享。' : encrypt ? '解锁需要此密码，居间无法找回密码。' : '备份为未加密文件，包含私人资料，请保存到可信位置。'}</p>
         <button type="button" className="primary-button" disabled={busy || (isReport && !selected.visits && !selected.contracts && !selected.todos)}
           onClick={exportFile}>{isReport ? '导出证据报告' : '下载完整备份'}</button>
       </>}
       {(feedback || busy) && <p role="status">{busy ? '正在处理文件…' : feedback} {download && <a href={download.url} download={download.name}>再次下载</a>}</p>}
+      {house && action === 'backup' && <CalendarReminder house={house}/>}
       {error && <p className="error-message" role="alert">{error}</p>}
     </div>
   </Dialog>;

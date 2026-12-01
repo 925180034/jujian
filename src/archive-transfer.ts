@@ -1,10 +1,10 @@
 import type { IDBPDatabase, IDBPTransaction } from 'idb';
 import { openViewingDatabase } from './store.ts';
-import { decodeFile, encodeFile, maxBackupBytes, type PackedFile } from './archive-files.ts';
+import { decodeFile, encodeFile, originalKind, maxBackupBytes, type PackedFile } from './archive-files.ts';
 import { equalValue, validateData, type ArchiveData } from './archive-schema.ts';
 import { normalizeHouse } from './rental-journey.ts';
 
-const tables = ['visits', 'checks', 'findings', 'contracts', 'contractItems', 'todos', 'analyses'] as const;
+const tables = ['visits', 'checks', 'findings', 'contracts', 'contractItems', 'todos', 'analyses', 'tenancyEvidence'] as const;
 const stores = ['houses', ...tables, 'locations', 'deletedHouses'] as const;
 type Database = Awaited<ReturnType<typeof openViewingDatabase>>;
 type Schema = Database extends IDBPDatabase<infer S> ? S : never;
@@ -14,7 +14,7 @@ const sizeMessage = '这套房的备份超过 64 MiB 文件上限。';
 
 async function readScope(tx: Transaction, houseId: string) {
   const range = IDBKeyRange.bound([houseId], [houseId, []], false, true);
-  const [house, visits, checks, findings, contracts, contractItems, todos, analyses, location] = await Promise.all([
+  const [house, visits, checks, findings, contracts, contractItems, todos, analyses, tenancyEvidence, location] = await Promise.all([
     tx.objectStore('houses').get(houseId),
     tx.objectStore('visits').index('byHouse').getAll(houseId),
     tx.objectStore('checks').index('byVisit').getAll(range),
@@ -23,9 +23,10 @@ async function readScope(tx: Transaction, houseId: string) {
     tx.objectStore('contractItems').index('byVersion').getAll(range),
     tx.objectStore('todos').index('byHouse').getAll(houseId),
     tx.objectStore('analyses').index('byHouse').getAll(houseId),
+    tx.objectStore('tenancyEvidence').index('byHouse').getAll(houseId),
     tx.objectStore('locations').get('house/' + houseId),
   ]);
-  return { house, visits, checks, findings, contracts, contractItems, todos, analyses, location };
+  return { house, visits, checks, findings, contracts, contractItems, todos, analyses, tenancyEvidence, location };
 }
 
 type Scope = Awaited<ReturnType<typeof readScope>>;
@@ -48,13 +49,15 @@ export async function readHouseArchive(houseId: string) {
 }
 
 async function pack(data: ArchiveData): Promise<ArchiveData<PackedFile>> {
-  const bytes = data.findings.reduce((n, f) => n + (f.photo?.size ?? 0), 0) + data.contracts.reduce((n, c) => n + (c.originalFile?.size ?? 0), 0);
+  const bytes = data.tenancyEvidence.reduce((n, row) => n + (row.photo?.size ?? 0), 0) + data.findings.reduce((n, f) => n + (f.photo?.size ?? 0), 0) + data.contracts.reduce((n, c) => n + (c.originalFile?.size ?? 0), 0);
   if (bytes * 4 / 3 > maxBackupBytes) throw new Error(sizeMessage);
   const findings = [];
   for (const { photo, ...record } of data.findings) findings.push({ ...record, photo: photo && (await encodeFile(photo, 'photo')).packed });
   const contracts = [];
-  for (const { originalFile, ...record } of data.contracts) contracts.push({ ...record, originalFile: originalFile && (await encodeFile(originalFile, 'pdf')).packed });
-  return { ...data, findings, contracts };
+  for (const { originalFile, ...record } of data.contracts) contracts.push({ ...record, originalFile: originalFile && (await encodeFile(originalFile, originalKind(record.source))).packed });
+  const tenancyEvidence = [];
+  for (const {photo, ...row} of data.tenancyEvidence) tenancyEvidence.push({...row, photo: photo && (await encodeFile(photo, 'photo')).packed});
+  return { ...data, findings, contracts, tenancyEvidence };
 }
 
 export async function exportHouseBackup(houseId: string) {
@@ -71,6 +74,7 @@ async function parse(file: Blob) {
   try { root = JSON.parse(await file.text()); }
   catch { throw new Error('文件无法读取，请使用从居间导出的 .jujian 备份。'); }
   if (root?.format !== format || root.version !== 1) throw new Error('无法识别此备份格式或版本。');
+  if (root.data && typeof root.data === 'object' && !Object.hasOwn(root.data, 'tenancyEvidence')) root.data.tenancyEvidence = [];
   const data: unknown = root.data;
   validateData(data);
   data.house = normalizeHouse(data.house);
@@ -80,7 +84,7 @@ async function parse(file: Blob) {
 export async function inspectHouseBackup(file: Blob) {
   const data = await parse(file);
   return { name: data.house.name, visits: data.visits.length, findings: data.findings.length,
-    photos: data.findings.filter(f => f.photo).length, contracts: data.contracts.length };
+    photos: data.findings.filter(f => f.photo).length + data.tenancyEvidence.filter(row => row.photo).length, contracts: data.contracts.length };
 }
 
 function sameRecords(local: ArchiveData<PackedFile>, incoming: ArchiveData<PackedFile>) {
@@ -98,8 +102,9 @@ export async function importHouseBackup(file: Blob): Promise<{ houseId: string; 
   const houseId = incoming.house.id;
   // All parsing and file reads happen before opening the write transaction.
   const data: ArchiveData = { ...incoming,
+    tenancyEvidence: incoming.tenancyEvidence.map(({photo, ...row}) => ({...row, photo: photo && decodeFile(photo, 'photo')})),
     findings: incoming.findings.map(({ photo, ...record }) => ({ ...record, photo: photo && decodeFile(photo, 'photo') })),
-    contracts: incoming.contracts.map(({ originalFile, ...record }) => ({ ...record, originalFile: originalFile && decodeFile(originalFile, 'pdf') })),
+    contracts: incoming.contracts.map(({ originalFile, ...record }) => ({ ...record, originalFile: originalFile && decodeFile(originalFile, originalKind(record.source)) })),
   };
   const db = await openViewingDatabase();
   try {

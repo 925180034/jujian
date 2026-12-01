@@ -1,3 +1,4 @@
+import { prepareOffline } from './prepare-offline';
 import { expect, test, type Page } from '@playwright/test';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -5,6 +6,7 @@ const details = (page: Page) => page.getByRole('dialog');
 const files = 'tests/fixtures/contracts/';
 
 async function enterHouse(page: Page, entry: string, name: string) {
+  if (entry === '核对合同') await page.getByText('已经拿到合同？', {exact:true}).click();
   await button(page, entry).click();
   await page.getByLabel('房源简称').fill(name);
   await button(page, '建立档案').click();
@@ -122,6 +124,7 @@ test('现场承诺可与合同原句对照，新版独立核实、旧版只读�
 test('离线逐页读取混合 PDF，显示失败页并能定位第 3 页', async ({ page, context }) => {
   await page.goto('/');
   await enterHouse(page, '核对合同', '桂园');
+  await prepareOffline(page, 'PDF');
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
   await context.setOffline(true);
   await page.reload();

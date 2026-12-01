@@ -1,3 +1,5 @@
+import { wordWarningLabels } from './contract-model';
+import { OriginalContract } from './OriginalContract';
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, Icon } from './Editor';
 import { ContractImport } from './ContractImport';
@@ -27,6 +29,8 @@ function RangeNote({ version }: { version: ContractVersion }) {
   return <div className="contract-range">
     <Icon name="info"/>
     <div><strong>核对范围</strong><p>{scopeLabel(version)}</p>
+      {version.wordWarnings?.map(warning => <p key={warning}>{wordWarningLabels[warning]}</p>)}
+      {version.originalFile && <OriginalContract file={version.originalFile} name={version.filename ?? '合同原件'}/>}
       {version.source === 'pdf' && version.scope !== 'full' && <details className="contract-pages">
         <summary>查看页码与读取情况</summary>
         <p>已读取页码　{version.segments.map(segment => segment.page).join('、')}</p>
@@ -274,7 +278,6 @@ function VersionReview({ version, house, data, readonly, onChanged, onTodo, init
     row.finding.id === panel.promise?.id && row.finding.kind === panel.promise.kind)?.finding : undefined;
   return <>
     <RangeNote version={version}/>
-    <ContractComparison version={version} versions={data.contracts} onRead={(source, quote) => setPanel({type:'read', version:source, quote})}/>
     <div className="contract-layout"><div className="contract-main">
       <section className="contract-group" aria-label="本版待核问题">
         <header className="section-head"><h2>本版待核问题 <span className="section-count">{pending.length}</span></h2>
@@ -288,6 +291,7 @@ function VersionReview({ version, house, data, readonly, onChanged, onTodo, init
         {!pending.length && <p className="contract-empty">{items.length ? '本版已记录的问题都已核实。' :
           readonly ? '此历史版本没有保存待问。' : promises.length ? '从下面的现场承诺选一条，与合同原文对照。' : '可以从下面的常见问题开始，或自己新建待问。'}</p>}
       </section>
+      <ContractComparison version={version} versions={data.contracts} onRead={(source, quote) => setPanel({type:'read', version:source, quote})}/>
       <section className="contract-group" aria-label="现场承诺对照">
         <header className="section-head"><h2>现场承诺对照</h2></header>
         {!readonly && promises.filter(p => !linked.has(p.id)).map(p => <div key={p.id} className="unlinked-promise">
@@ -306,7 +310,7 @@ function VersionReview({ version, house, data, readonly, onChanged, onTodo, init
       </section>
       <section className="contract-group" aria-label="常见待确认事项">
         <header className="section-head"><h2>常见待确认事项</h2></header>
-        <ContractPlaybook onPick={readonly ? undefined : (category, question) => setPanel({type: 'edit', suggestion: {category, question}})}/>
+        <ContractPlaybook profile={house.guideProfile} onPick={readonly ? undefined : (category, question) => setPanel({type: 'edit', suggestion: {category, question}})}/>
       </section>
       {!!verified.length && <section className="contract-group" aria-label="已核实的问题">
         <header className="section-head"><h2>已核实的问题 <span className="section-count">{verified.length}</span></h2></header>

@@ -1,3 +1,5 @@
+import {evidenceSummary} from './core/tenancy-evidence.ts';
+import { wordWarningLabels } from './contract-model.ts';
 import type { ContractEvidenceContext, ContractItem, ContractReply, ContractVersion, Quote } from './contract-model.ts';
 import { readHouseArchive } from './archive-transfer.ts';
 import { encodeFile, maxBackupBytes } from './archive-files.ts';
@@ -12,7 +14,7 @@ function time(ms: number) {
   const date = new Date(ms);
   return '<time datetime="' + date.toISOString() + '">' + html(date.toLocaleString('zh-CN', { hour12: false, timeZoneName: 'short' })) + '</time>';
 }
-const scopeNames = { full: '全文', partial: '部分页可读', excerpt: '节选' };
+const scopeNames = { full: '全文', partial: '部分可读', excerpt: '节选' };
 function citation(version: ContractVersion, q?: Quote) {
   if (!q) return '';
   const index = version.segments.findIndex(s => s.id === q.segmentId);
@@ -56,7 +58,7 @@ export async function exportEvidenceReport(houseId: string, selected: ReportSect
   const data = await readHouseArchive(houseId);
   const content: string[] = [];
   if (selected.visits) {
-    const photoBytes = data.findings.reduce((sum, f) => sum + (f.photo?.size ?? 0), 0);
+    const photoBytes = data.tenancyEvidence.reduce((sum, row) => sum + (row.photo?.size ?? 0), 0) + data.findings.reduce((sum, f) => sum + (f.photo?.size ?? 0), 0);
     if (selected.photos && photoBytes * 4 / 3 > maxBackupBytes) throw new Error('照片总量过大，请取消照片后导出报告。');
     const checks = groupBy(data.checks, c => c.visitId);
     const findings = groupBy(data.findings, f => f.checkId);
@@ -80,6 +82,20 @@ export async function exportEvidenceReport(houseId: string, selected: ReportSect
         content.push('</article>');
       }
     }
+    if (data.tenancyEvidence.length) {
+      content.push('<h3>入住与退租对照</h3>');
+      for (const [place, entries] of groupBy(data.tenancyEvidence, row => row.place)) {
+        content.push('<h4>' + html(place) + '</h4>');
+        for (const row of entries.sort((a, b) => a.at - b.at)) {
+          content.push('<article><strong>' + (row.phase === 'movein' ? '入住' : '退租') + '</strong>　' + time(row.at) + '<p>' + html(evidenceSummary(row)) + '</p>');
+          if (selected.photos && row.photo) {
+            const {packed, detected} = await encodeFile(row.photo, 'photo');
+            content.push('<img alt="交接照片" src="data:' + detected + ';base64,' + packed.base64 + '">');
+          }
+          content.push('</article>');
+        }
+      }
+    }
     if (data.house.handoverReceipts?.length) {
       content.push('<h3>入住交接验收</h3>');
       for (const r of data.house.handoverReceipts) {
@@ -97,8 +113,11 @@ export async function exportEvidenceReport(houseId: string, selected: ReportSect
     if (!data.contracts.length) content.push('<p>尚未保存合同。</p>');
     for (const v of data.contracts.sort((a, b) => b.number - a.number)) {
       content.push('<h3>合同 V' + v.number + '</h3><p class="meta">导入　' + time(v.createdAt) + ' · ' + html(scopeNames[v.scope]) + ' · ' +
-        (v.source === 'pdf' ? html(v.filename ?? 'PDF') + ' · 共 ' + v.pageCount + ' 页' : '粘贴文本 · ' + v.segments.length + ' 段') + '</p>');
-      if (v.source === 'pdf') content.push('<p>可读页　' + [...new Set(v.segments.map(s => s.page))].join('、') + '</p>');
+        (v.source === 'paste' ? '粘贴文本' : html(({ pdf: 'PDF', docx: 'Word', image: '纸质合同图片' })[v.source] + ' · ' + (v.filename ?? '原件'))) +
+        (v.pageCount ? ' · 共 ' + v.pageCount + ' 页' : ' · ' + v.segments.length + ' 段') + '</p>');
+      for (const warning of v.wordWarnings ?? []) content.push('<p>' + html(wordWarningLabels[warning]) + '</p>');
+      for (const [index, s] of v.segments.entries()) if (s.transcription) content.push('<p>' + source(v, index) + '</p>');
+      if (v.pageCount) content.push('<p>可读页　' + [...new Set(v.segments.map(s => s.page))].join('、') + '</p>');
       for (const failed of v.failedPages ?? []) content.push('<p>第 ' + failed.page + ' 页未读　' + html(failed.reason) + '</p>');
       if (selected.fullText) {
         for (const [index, s] of v.segments.entries()) content.push('<blockquote><strong>' + source(v, index) + '</strong><p>' + html(s.text) + '</p></blockquote>');

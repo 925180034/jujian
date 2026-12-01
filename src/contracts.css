@@ -107,3 +107,7 @@ textarea.contract-select-source { background:var(--bg); }
 .diff-side ins { background:var(--info-bg); color:var(--info); text-decoration:underline; text-underline-offset:3px; }
 .diff-pagination { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); }
 @media (max-width:720px) { .contract-evidence-pair { grid-template-columns:minmax(0,1fr); gap:0; } }
+
+.contract-import .segmented { flex-wrap: wrap; }
+.scan-transcript { border-top: 1px solid var(--border); padding-top: var(--space-4); }
+.scan-original { display: block; max-width: 100%; max-height: 55vh; object-fit: contain; object-position: left; }

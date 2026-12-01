@@ -30,9 +30,21 @@ export function Dialog({ title, context, children, onClose, busy = false }: {
   useEffect(() => {
     const dialog = ref.current!;
     const opener = document.activeElement;
+    const viewport = window.visualViewport;
+    function sizeSheet() {
+      if (!viewport) return;
+      dialog.style.setProperty('--usable-height', viewport.height + 'px');
+      dialog.style.setProperty('--viewport-top', viewport.offsetTop + 'px');
+      dialog.toggleAttribute('data-keyboard', window.innerHeight - viewport.height > 120 && viewport.scale === 1);
+    }
+    viewport?.addEventListener('resize', sizeSheet);
+    viewport?.addEventListener('scroll', sizeSheet);
+    sizeSheet();
     dialog.showModal();
     dialog.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
     return () => {
+      viewport?.removeEventListener('resize', sizeSheet);
+      viewport?.removeEventListener('scroll', sizeSheet);
       dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };

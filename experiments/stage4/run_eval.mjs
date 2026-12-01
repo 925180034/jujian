@@ -6,7 +6,7 @@
  *   node experiments/stage4/run_eval.mjs
  *   运行输入分片/部分失败探测、PII 脱敏检查、0 虚构引文校验器与指标计算器。
  *
- * 真实评测使用产品的本机脱敏、OpenAI 直连接口和引文核验器，仅发送 fixtures.json 的合成样本。
+ * 真实评测使用产品的本机脱敏、配置的模型服务接口和引文核验器，仅发送 fixtures.json 的合成样本。
  *   LLM_API_KEY=xxx node experiments/stage4/run_eval.mjs --live
  *   LLM_MODEL 默认 gpt-4o-mini。按账户价格设置 LLM_INPUT_PRICE_PER_1M、
  *   LLM_CACHED_INPUT_PRICE_PER_1M 和 LLM_OUTPUT_PRICE_PER_1M（美元／百万 token）。
@@ -257,7 +257,7 @@ function runDeterministicSuite() {
 }
 
 export async function runLiveEvaluation(config, prices, options) {
-  if (!config.apiKey) throw new Error('请在服务端配置直连 OpenAI 的 LLM_API_KEY 或 OPENAI_API_KEY。未调用模型。');
+  if (!config.apiKey) throw new Error('请检查服务端的 LLM_API_KEY、服务商、模型和处理说明。未调用模型。');
   const samples = fixtures.contracts.map(contract => ({ contract, extracted: prepareContractInput(contract) }));
   return evaluateSamples(samples, config, prices, options);
 }

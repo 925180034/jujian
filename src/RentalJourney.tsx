@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import threshold from '../design-systems/jujian/assets/brand/threshold.svg';
 import { Dialog, Icon } from './Editor';
 import { useContractWrite } from './ContractForms';
+import { TenancyEvidence } from './TenancyEvidence';
 import { handoverRows } from './handover';
 import type { House, RentalBudget, ViewState } from './model';
 import {
@@ -67,7 +68,7 @@ function budgetInputs(budget?: RentalBudget) {
   };
 }
 
-function TaskSheet({ house, phase, visits, onChanged, onClose }: SheetProps & { phase: RentalPhase; visits: ViewState['visits'] }) {
+function TaskSheet({ house, phase, visits, version, onChanged, onClose }: SheetProps & { phase: RentalPhase; version?: ViewState['contracts'][number]; visits: ViewState['visits'] }) {
   const [draft, setDraft] = useState<{ inputs: ReturnType<typeof budgetInputs>; base?: RentalBudget }>();
   const [savedNote, setSavedNote] = useState('');
   const { busy, committed, error, clearError, run } = useContractWrite(onChanged);
@@ -121,6 +122,7 @@ function TaskSheet({ house, phase, visits, onChanged, onClose }: SheetProps & { 
           void run(() => setRentalTask(house.id, phase, id, done));
         }}/><span>{label}</span>
     </label>)}</div>
+    {(phase === 'movein' || phase === 'leaving') && <TenancyEvidence houseId={house.id} phase={phase} locked={locked} version={version}/>}
     {delivery.length > 0 && <section className="journey-handover" aria-label="现场承诺验收">
       <h3>现场承诺验收</h3><p className="muted">当面检查落实情况后勾选。书面条款的核实依据请到合同页记录。</p>
       <div className="journey-tasks">{delivery.map(row => <label key={row.findingId + '/' + row.sourceRevision}>
@@ -181,7 +183,7 @@ function JourneyCard({ house, data, onArchive, onVisit, onTodos, onContracts, on
     {panel === 'phases' && !abandoned && <PhaseChooser house={house}
       pending={pendingContractCount(data.contractItems, data.contracts[0]?.id)} onContracts={onContracts}
       onChanged={onChanged} onClose={() => setPanel(undefined)}/>}
-    {panel && panel !== 'phases' && <TaskSheet phase={panel} house={house} visits={data.visits} onChanged={onChanged} onClose={() => setPanel(undefined)}/>}
+    {panel && panel !== 'phases' && <TaskSheet phase={panel} house={house} visits={data.visits} version={data.contracts[0]} onChanged={onChanged} onClose={() => setPanel(undefined)}/>}
   </section>;
 }
 

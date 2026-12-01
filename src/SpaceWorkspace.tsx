@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Dialog, Icon } from './Editor';
 import type { House, LayoutScheme, RoomLayout } from './model';
 import { loadRoomLayoutHouse, saveRoomLayout } from './store';
+import { MeasuredWorkspace } from './MeasuredWorkspace';
 import editorMarkup from '../design-systems/jujian/reference/workspace/editor.html?raw';
 import furnitureScript from '../design-systems/jujian/assets/furniture/studies.js?raw';
 import editorScript from '../design-systems/jujian/assets/ui/workspace.js?raw';
@@ -121,8 +122,14 @@ function HouseCanvas({ house }: { house: House }) {
 }
 
 export function SpaceWorkspace({ house, onArchive }: { house: House; onArchive: () => void }) {
+  const [measured, setMeasured] = useState(false);
   return <div className="house-workspace">
     <button className="text-button" onClick={onArchive}><Icon name="back"/>返回房屋档案</button>
-    <HouseCanvas key={house.id} house={house}/>
+    <div className="workspace-modes" role="group" aria-label="空间工作台模式">
+      <button className="secondary-button" aria-pressed={!measured} onClick={() => setMeasured(false)}>示意户型布置</button>
+      <button className="secondary-button" aria-pressed={measured} onClick={() => setMeasured(true)}>实测尺寸核对</button>
+    </div>
+    <div hidden={measured}><HouseCanvas key={house.id} house={house}/></div>
+    {measured && <MeasuredWorkspace key={house.id} houseId={house.id} houseName={house.name}/>}
   </div>;
 }

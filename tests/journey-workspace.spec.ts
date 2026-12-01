@@ -1,3 +1,4 @@
+import { prepareOffline } from './prepare-offline';
 import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 
 const button = (scope: Page | FrameLocator, name: string) => scope.getByRole('button', { name, exact: true });
@@ -141,6 +142,7 @@ test('离线打开空间工作台，在平面移动家具，三维与存档按�
   await createHouse(page, houseA, '开始看房');
   await createHouse(page, houseB, '新建房屋');
   await button(page, '切换房屋').click();
+  await prepareOffline(page, '空间布置');
   await goOffline(page);
   await openFromArchive(page, houseA, '空间布置');
   const workspace = page.frameLocator('iframe[title="空间布置工作台"]');

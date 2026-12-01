@@ -272,7 +272,7 @@ export function AnalysisPanel({ house, version, promises, saved, readonly, onRea
     </div>
     {message && <p className="analysis-feedback" role="status">{message}</p>}
     {failed && !running && !readonly && <button type="button" className="text-button" onClick={onManual}>先手动核对</button>}
-    {saved?.status === 'ready' && <div className="analysis-results">
+    {!running && saved?.status === 'ready' && <div className="analysis-results">
       <p className="muted">本次分析范围 · {selectedRange(version, saved.segmentIds, saved.scope)} · {saved.promises.length} 条承诺</p>
       {saved.candidates.length ? <h3>待核对的候选（{saved.candidates.length}）</h3> :
         <p>本次没有可供采纳的候选项。可以继续逐段查看原文。</p>}

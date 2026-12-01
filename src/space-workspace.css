@@ -2,3 +2,19 @@
 .house-workspace-frame { display: block; width: 100%; border: 0 }
 .house-workspace-frame[aria-busy=true] { height: 1px; visibility: hidden }
 .house-workspace-frame[hidden] { display: none }
+.workspace-modes { display:flex; flex-wrap:wrap; gap:var(--space-2); margin-block:var(--space-2) var(--space-4); }
+.workspace-modes button[aria-pressed=true] { color:var(--accent-on); background:var(--accent); }
+.measured-workspace { max-width:800px; margin-inline:auto; }
+.measured-workspace p, .measured-fit li { overflow-wrap:anywhere; }
+.measured-record { padding-block:var(--space-4); border-top:1px solid var(--border); }
+.measured-record h3 { margin:0; }
+.measured-plan { width:100%; height:clamp(160px,34vw,260px); background:var(--canvas-bg); }
+.measured-plan rect { vector-effect:non-scaling-stroke; stroke-width:1.5px; }
+.measured-shell { fill:var(--surface); stroke:var(--accent); }
+.measured-furniture { fill:var(--selection-fill); stroke:var(--accent); }
+.measured-clash { fill:var(--danger-bg); stroke:var(--danger); }
+.measured-clearance { fill:var(--warn-bg); fill-opacity:0.64; stroke:var(--warn); stroke-dasharray:4 3; }
+.measured-plan text { fill:var(--fg); }
+.measured-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2) var(--space-3); }
+.measured-piece { display:grid; gap:var(--space-3); min-width:0; margin:0; padding:var(--space-3); border:1px solid var(--border); border-radius:var(--radius-md); }
+.measured-fit ol { padding-inline-start:1.5em; }

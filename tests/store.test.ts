@@ -193,7 +193,7 @@ test('从原版数据库升级后保留上次位置、自定义项、原话、�
   assert.equal(await view.visits[0].findings[0].photo?.text(), '旧照片');
   assert.deepEqual(view.todos, []);
   const upgraded = await openDB('jujian-viewing');
-  assert.equal(upgraded.version, 6);
+  assert.equal(upgraded.version, 7);
   assert.deepEqual(await upgraded.get('houses', house.id), view.house);
   upgraded.close();
   await finishVisit('a', 'visit-a', '安排复看', [{ kind: 'finding', id: record.id, revision: record.revision }]);
