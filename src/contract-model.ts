@@ -87,6 +87,14 @@ export interface ContractItem extends ContractItemDraft {
   contentRevision: number;
   promiseText?: string;
   promiseSpeaker?: string;
+  analysis?: {
+    requestId: string;
+    candidateKey: string;
+    scope: ContractVersion['scope'];
+    segmentIds: string[];
+    reason: string;
+    edited?: boolean;
+  };
   verified: boolean;
   history: Verification[];
   replies: ContractReply[];

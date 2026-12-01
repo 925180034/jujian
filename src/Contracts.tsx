@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, Icon } from './Editor';
 import { ContractImport } from './ContractImport';
-import { ContractReplyForm, ItemForm, scopeLabel, segmentLabel, useContractWrite, VerificationForm } from './ContractForms';
+import { AnalysisPanel } from './AnalysisPanel';
+import { ContractReplyForm, ItemForm, scopeLabel, segmentLabel, selectedRange, useContractWrite, VerificationForm } from './ContractForms';
 import { addContractTodo } from './store';
 import { contractCategories, type ContractEvidenceContext, type ContractItem, type ContractVersion, type Quote } from './contract-model';
 import type { Finding, FollowUp, House, ViewState } from './model';
@@ -70,6 +71,11 @@ function LocationButton({ version, quote, onRead }: {
   </div>;
 }
 
+function analysisRange(version: ContractVersion, item: ContractItem) {
+  if (!item.analysis) return scopeLabel(version);
+  return selectedRange(version, item.analysis.segmentIds, item.analysis.scope);
+}
+
 function SavedContext({ context, item, version, onRead, basisQuote }: {
   context?: ContractEvidenceContext; item: ContractItem; version: ContractVersion; onRead: (quote: Quote) => void; basisQuote?: Quote;
 }) {
@@ -81,7 +87,7 @@ function SavedContext({ context, item, version, onRead, basisQuote }: {
       {context.promiseText && <blockquote className="contract-promise"><small>当时的现场承诺</small>{context.promiseText}</blockquote>}
       {quote && !sameQuote && <><blockquote className="contract-citation">{quote.text}</blockquote>
         <LocationButton version={version} quote={quote} onRead={onRead}/></>}
-      {!quote && <small>当时未选原句 · {scopeLabel(version)}</small>}
+      {!quote && <small>当时未选原句 · {analysisRange(version, item)}</small>}
     </>}
   </div>;
 }
@@ -127,13 +133,13 @@ function ReviewItem({ item, version, todo, readonly, onRead, onEdit, onVerify, o
     {item.quote ? <div className="contract-item-source">
       <blockquote className="contract-citation">{item.quote.text}</blockquote>
       <LocationButton version={version} quote={item.quote} onRead={onRead}/>
-    </div> : <p className="contract-note">已检查范围　{scopeLabel(version)}。在此范围内未找到对应原句。</p>}
+    </div> : <p className="contract-note">已检查范围　{analysisRange(version, item)}。{item.comparison === '当前材料未找到' ? '在此范围内未找到对应原句。' : '本项尚未关联原句。'}</p>}
     <h3>{item.question}</h3>
     <details className="contract-reason"><summary>查看判断依据</summary>
-      <p>{item.category ? categoryReasons[item.category] :
+      <p>{item.analysis && !item.analysis.edited ? item.analysis.reason : item.category ? categoryReasons[item.category] :
         item.comparison === '表述有差异' ? '对照现场原话与所选条款，向承诺人确认两处表述的具体差别。' :
         item.comparison === '文字相符' ? '租客已将这条现场承诺与所引原句逐字对照。' : '请对方指出约定所在的条款，或补充书面约定。'}</p>
-      <small>本项由租客手动记录 · V{version.number}</small>
+      <small>{item.analysis ? (item.analysis.edited ? '来自自动分析 · 租客采纳后已修改' : '来自自动分析 · 租客已采纳') : '本项由租客手动记录'} · V{version.number}</small>
     </details>
     <div className="contract-status" aria-label="处理进度">
       {todo && <span>已加入清单</span>}{asked && <span>已询问</span>}
@@ -243,6 +249,9 @@ function VersionReview({ version, house, data, readonly, onChanged, onTodo, init
   const openPromise = panel?.type === 'edit' && panel.promise ? promises.find(p => p.id === panel.promise?.id) : undefined;
   return <>
     <RangeNote version={version}/>
+    <AnalysisPanel house={house} version={version} promises={promises} readonly={readonly}
+      saved={data.analyses.find(analysis => analysis.houseId === house.id && analysis.versionId === version.id)}
+      onRead={read} onManual={() => setPanel({ type: 'edit' })} onChanged={onChanged}/>
     <div className="contract-layout"><div className="contract-main">
       <section className="contract-group" aria-label="现场承诺对照">
         <header className="section-head"><h2>现场承诺对照</h2></header>

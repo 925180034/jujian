@@ -1,0 +1,49 @@
+.analysis-panel {
+  margin-block: var(--space-4) 0;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+.analysis-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.analysis-heading h2, .analysis-results h3 { font-size: var(--text-lg); }
+.analysis-heading .muted { margin-top: var(--space-1); }
+.analysis-heading > div { flex: 1 1 240px; }
+.analysis-feedback, .analysis-results { margin-top: var(--space-3); }
+.analysis-review, .analysis-options, .analysis-disclosure, .analysis-results {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.analysis-review h3 { font-size: var(--text-base); }
+.analysis-options { gap: 0; padding: 0; margin: 0; border: 0; }
+.analysis-options legend { font-weight: var(--weight-semibold); margin-bottom: var(--space-1); }
+.analysis-option {
+  display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) 0;
+  min-height: var(--target-min); cursor: pointer;
+  border-bottom: 1px solid var(--border-soft);
+}
+.analysis-option input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; }
+.analysis-option > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.analysis-option strong, .analysis-material small { display: block; font-size: var(--text-caption); color: var(--muted); }
+.analysis-option span > span {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.analysis-material { padding-inline: var(--space-3); border-left: 2px solid var(--timeline-outline); }
+.analysis-material > div + div { margin-top: var(--space-3); }
+.analysis-material p { white-space: pre-wrap; line-height: var(--leading-reading); }
+.analysis-disclosure { gap: var(--space-2); background: var(--bg); padding: var(--space-3); font-size: var(--text-sm); }
+.analysis-disclosure a { color: var(--info); width: fit-content; }
+.analysis-review .form-actions { margin: 0; }
+.analysis-candidate { border-top: 1px solid var(--border); padding-top: var(--space-3); min-width: 0; }
+.analysis-candidate-label, .analysis-reason { color: var(--fg-2); font-size: var(--text-sm); }
+.analysis-candidate h4 { margin-block: var(--space-2) var(--space-1); overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .analysis-panel { padding: var(--space-3) var(--space-4); }
+}

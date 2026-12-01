@@ -1,3 +1,4 @@
+import type { AnalysisSources, AnalysisResult, SavedAnalysis } from './analysis-model.ts';
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb';
 import { newId } from './drafts.ts';
 import {
@@ -21,6 +22,7 @@ interface StoredVisit extends Visit {
 }
 
 interface ViewingDatabase extends DBSchema {
+  analyses: { key: string; value: SavedAnalysis; indexes: { byHouse: string } };
   houses: { key: string; value: House };
   visits: { key: string; value: StoredVisit; indexes: { byHouse: string } };
   checks: { key: string; value: Check; indexes: { byVisit: [string, string] } };
@@ -31,13 +33,13 @@ interface ViewingDatabase extends DBSchema {
   contractItems: { key: string; value: ContractItem; indexes: { byVersion: [string, string]; byPromise: [string, string, string] } };
 }
 
-const stores = ['houses', 'visits', 'checks', 'findings', 'locations', 'todos', 'contracts', 'contractItems'] as const;
+const stores = ['houses', 'visits', 'checks', 'findings', 'locations', 'todos', 'contracts', 'contractItems', 'analyses'] as const;
 type Mode = 'readonly' | 'readwrite';
 type Transaction<M extends Mode> = IDBPTransaction<ViewingDatabase, typeof stores, M>;
 type Write = Transaction<'readwrite'>;
 
 async function transact<M extends Mode, T>(mode: M, work: (tx: Transaction<M>) => Promise<T>): Promise<T> {
-  const db = await openDB<ViewingDatabase>('jujian-viewing', 3, {
+  const db = await openDB<ViewingDatabase>('jujian-viewing', 4, {
     upgrade(db, oldVersion, _newVersion, tx) {
       if (oldVersion < 1) {
         db.createObjectStore('houses', { keyPath: 'id' });
@@ -52,6 +54,7 @@ async function transact<M extends Mode, T>(mode: M, work: (tx: Transaction<M>) =
         todos.createIndex('byHouse', 'houseId');
         todos.createIndex('bySource', ['houseId', 'source.kind', 'source.id'], { unique: true });
       }
+      if (oldVersion < 4) db.createObjectStore('analyses', { keyPath: 'versionId' }).createIndex('byHouse', 'houseId');
       if (oldVersion < 3) {
         db.createObjectStore('contracts', { keyPath: 'id' }).createIndex('byNumber', ['houseId', 'number'], { unique: true });
         const items = db.createObjectStore('contractItems', { keyPath: 'id' });
@@ -138,7 +141,7 @@ export async function loadView(houseId?: string): Promise<ViewState> {
     const last = await tx.objectStore('locations').get('last');
     const requested = houseId ?? last?.houseId ?? houses[0]?.id;
     const house = houses.find(candidate => candidate.id === requested);
-    if (!house) return { houses, checks: [], findings: [], visits: [], todos: [], contracts: [], contractItems: [] };
+    if (!house) return { houses, checks: [], findings: [], visits: [], todos: [], contracts: [], contractItems: [], analyses: [] };
     const history = await tx.objectStore('visits').index('byHouse').getAll(house.id);
     history.sort((a, b) => a.createdAt - b.createdAt);
     const visits = await Promise.all(history.map(async visit => {
@@ -164,7 +167,9 @@ export async function loadView(houseId?: string): Promise<ViewState> {
       if (linked) linked.contentRevision = item.contentRevision;
       return item;
     });
-    return { houses, house, checks, findings, checkId, visits, todos, contracts, contractItems };
+    const analyses = await tx.objectStore('analyses').index('byHouse').getAll(house.id);
+    analyses.sort((a, b) => b.updatedAt - a.updatedAt);
+    return { houses, house, checks, findings, checkId, visits, todos, contracts, contractItems, analyses };
   });
 }
 
@@ -478,7 +483,7 @@ async function requireLatestContract(tx: Write, houseId: string, versionId: stri
 
 async function currentContract(tx: Write, houseId: string, versionId: string) {
   const version = await tx.objectStore('contracts').get(versionId);
-  if (!version || version.houseId !== houseId) throw new Error('合同版本与房屋不匹配，请重新打开。');
+  if (!version || version.houseId !== houseId || !await tx.objectStore('houses').getKey(houseId)) throw new Error('合同版本与房屋不匹配，请重新打开。');
   await requireLatestContract(tx, houseId, versionId);
   return version;
 }
@@ -565,6 +570,9 @@ export async function saveContractItem(houseId: string, versionId: string, itemI
     }
     const item: ContractItem = {
       ...draft, ...snapshot, id: itemId, houseId, versionId,
+      analysis: stored?.analysis && {
+        ...stored.analysis, edited: stored.analysis.edited || !sameItemContent(stored, draft) || stored.attention !== draft.attention,
+      },
       verified: false, history: stored?.history ?? [], revision: expectedRevision + 1,
       replies: stored?.replies ?? [],
       contentRevision: stored ? stored.contentRevision + (sameItemContent(stored, draft) ? 0 : 1) : 1,
@@ -668,5 +676,84 @@ export async function addContractTodo(houseId: string, versionId: string, itemId
       context: contractTodoContext(version, item), contentRevision: item.contentRevision,
       done: false, revision: 1, replies: item.replies, createdAt: Date.now(),
     });
+  });
+}
+
+async function checkAnalysisSources(tx: Write, sources: AnalysisSources) {
+  const version = await currentContract(tx, sources.houseId, sources.versionId);
+  const selected = new Set(sources.segmentIds);
+  const included = version.segments.filter(s => selected.has(s.id));
+  const expectedScope = version.scope === 'full' && included.length < version.segments.length ? 'excerpt' : version.scope;
+  if (!included.length || included.length !== sources.segmentIds.length || expectedScope !== sources.scope ||
+      included.some((s, index) => s.id !== sources.segmentIds[index]) ||
+      new Set(sources.promises.map(p => p.id)).size !== sources.promises.length) throw scopeError();
+  for (const { id, revision } of sources.promises) {
+    const finding = await tx.objectStore('findings').get(id);
+    if (!finding || finding.houseId !== sources.houseId || finding.kind !== '对方承诺' || finding.revision !== revision) {
+      throw changeError('SourceChangedError', '所选的现场承诺已有变更，请重新核对发送预览。');
+    }
+  }
+  return version;
+}
+
+export function beginAnalysis(sources: AnalysisSources, fingerprint: string, attemptId: string, maskTerms: string[] = []): Promise<string> {
+  return transact('readwrite', async tx => {
+    await checkAnalysisSources(tx, sources);
+    if (!fingerprint || !attemptId) throw scopeError();
+    const analyses = tx.objectStore('analyses');
+    const previous = await analyses.get(sources.versionId);
+    const requestId = previous?.fingerprint === fingerprint ? previous.requestId : newId();
+    await analyses.put({
+      ...sources, maskTerms, requestId, fingerprint, attemptId, status: 'pending', updatedAt: Date.now(),
+      accepted: previous?.accepted ?? [], candidates: [], rejected: 0,
+    });
+    return requestId;
+  });
+}
+
+export function finishAnalysis(sources: AnalysisSources, requestId: string, attemptId: string, result: AnalysisResult | null): Promise<void> {
+  return transact('readwrite', async tx => {
+    const analyses = tx.objectStore('analyses');
+    const saved = await analyses.get(sources.versionId);
+    if (!saved || saved.houseId !== sources.houseId || saved.requestId !== requestId || saved.attemptId !== attemptId) throw conflictError();
+    if (saved.status !== 'pending') {
+      if (saved.status === (result ? 'ready' : 'failed')) return;
+      throw conflictError();
+    }
+    if (result) {
+      const version = await checkAnalysisSources(tx, saved);
+      for (const { draft } of result.candidates) {
+        validateItem(version, draft);
+        if ((draft.category && !draft.quote) || (draft.quote && !saved.segmentIds.includes(draft.quote.segmentId)) ||
+            (draft.promiseId && !saved.promises.some(p => p.id === draft.promiseId && p.revision === draft.promiseRevision))) throw scopeError();
+      }
+    }
+    await analyses.put({ ...saved, ...result, status: result ? 'ready' : 'failed', updatedAt: Date.now() });
+  });
+}
+
+export function acceptAnalysisCandidate(houseId: string, versionId: string, requestId: string, key: string): Promise<string> {
+  return transact('readwrite', async tx => {
+    const version = await currentContract(tx, houseId, versionId);
+    const analyses = tx.objectStore('analyses');
+    const saved = await analyses.get(versionId);
+    const candidate = saved?.candidates.find(c => c.key === key);
+    if (!saved || saved.houseId !== houseId || saved.requestId !== requestId || saved.status !== 'ready' || !candidate) throw conflictError();
+    const accepted = saved.accepted.find(entry => entry.key === key);
+    if (accepted) return accepted.itemId;
+    const { draft, reason } = candidate;
+    validateItem(version, draft);
+    const snapshot = await promiseSnapshot(tx, houseId, draft);
+    const items = tx.objectStore('contractItems');
+    const existing = draft.promiseId && await items.index('byPromise').getKey([houseId, versionId, draft.promiseId]);
+    const id = existing || newId();
+    if (!existing) {
+      await items.add({
+        ...draft, ...snapshot, id, houseId, versionId, history: [], replies: [], verified: false, revision: 1, contentRevision: 1,
+        analysis: { requestId, candidateKey: key, scope: saved.scope, segmentIds: saved.segmentIds, reason },
+      });
+    }
+    await analyses.put({ ...saved, accepted: [...saved.accepted, { key, itemId: id }] });
+    return id;
   });
 }

@@ -1,3 +1,4 @@
+import type { SavedAnalysis } from './analysis-model.ts';
 import type { ContractItem, ContractReply, ContractVersion } from './contract-model.ts';
 
 export const checklist = [
@@ -54,6 +55,7 @@ export interface ViewState {
   todos: FollowUp[];
   contracts: ContractVersion[];
   contractItems: ContractItem[];
+  analyses: SavedAnalysis[];
 }
 export type FindingInput = Omit<Finding, 'revision' | 'createdAt' | 'updatedAt'>;
 

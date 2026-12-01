@@ -6,18 +6,19 @@
  *   node experiments/stage4/run_eval.mjs
  *   运行输入分片/部分失败探测、PII 脱敏检查、0 虚构引文校验器与指标计算器。
  *
- * 实测模式（需自行配置 OpenAI 兼容接口密钥）：
- *   LLM_API_KEY=xxx LLM_MODEL=xxx node experiments/stage4/run_eval.mjs --live
- *   可选环境变量：
- *     LLM_BASE_URL (默认 https://api.openai.com/v1)
- *     LLM_INPUT_PRICE_PER_1M (美元/百万 input tokens，默认 0)
- *     LLM_OUTPUT_PRICE_PER_1M (美元/百万 output tokens，默认 0)
+ * 真实评测使用产品的本机脱敏、OpenAI 直连接口和引文核验器，仅发送 fixtures.json 的合成样本。
+ *   LLM_API_KEY=xxx node experiments/stage4/run_eval.mjs --live
+ *   LLM_MODEL 默认 gpt-4o-mini。按账户价格设置 LLM_INPUT_PRICE_PER_1M、
+ *   LLM_CACHED_INPUT_PRICE_PER_1M 和 LLM_OUTPUT_PRICE_PER_1M（美元／百万 token）。
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { readAnalysisConfig } from '../../server/contract-analysis.mjs';
+import { computeMetrics, evaluateSamples } from './live-eval.mjs';
+export { computeMetrics };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixtures = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures.json'), 'utf8'));
@@ -143,71 +144,7 @@ export function verifyQuote(quote, segments, claimedPage = null) {
   };
 }
 
-/** 根据 PRD 第 10 节口径汇总质量与有效单份成本 */
-export function computeMetrics(results) {
-  let promiseTotal = 0;
-  let promiseCorrect = 0;
-  let issueGoldTotal = 0;
-  let issuePredTotal = 0;
-  let issueMatched = 0;
-  let totalQuotes = 0;
-  let locatableQuotes = 0;
-  let fabricatedQuotes = 0;
-  let totalCostUsd = 0;
-  let totalLatencyMs = 0;
-  let totalRetries = 0;
-  let succeededContracts = 0;
-  let failedContracts = 0;
 
-  for (const r of results) {
-    totalCostUsd += r.costUsd || 0;
-    totalLatencyMs += r.latencyMs || 0;
-    totalRetries += r.retries || 0;
-    if (!r.succeeded) {
-      failedContracts += 1;
-      continue;
-    }
-    succeededContracts += 1;
-
-    for (const p of r.promiseChecks || []) {
-      promiseTotal += 1;
-      if (p.matchCorrect) promiseCorrect += 1;
-    }
-
-    issueGoldTotal += r.goldIssueCount || 0;
-    issuePredTotal += r.predIssueCount || 0;
-    issueMatched += r.matchedIssueCount || 0;
-
-    for (const q of r.quoteChecks || []) {
-      totalQuotes += 1;
-      if (q.valid) locatableQuotes += 1;
-      else fabricatedQuotes += 1;
-    }
-  }
-
-  const promiseAccuracy = promiseTotal ? promiseCorrect / promiseTotal : 1;
-  const issuePrecision = issuePredTotal ? issueMatched / issuePredTotal : 1;
-  const issueRecall = issueGoldTotal ? issueMatched / issueGoldTotal : 1;
-  const locatableRate = totalQuotes ? locatableQuotes / totalQuotes : 1;
-  const effectiveCostPerValid = succeededContracts ? totalCostUsd / succeededContracts : null;
-
-  return {
-    totalContracts: results.length,
-    succeededContracts,
-    failedContracts,
-    totalRetries,
-    avgLatencyMs: results.length ? Math.round(totalLatencyMs / results.length) : 0,
-    promiseAccuracy,
-    issuePrecision,
-    issueRecall,
-    totalQuotes,
-    locatableQuotes,
-    fabricatedQuotes,
-    locatableRate,
-    totalCostUsd,
-    effectiveCostPerValid
-  };
-}
 
 function runDeterministicSuite() {
   console.log('=== 居间 · 阶段四本地确定性验证 ===\n');
@@ -306,7 +243,12 @@ function runDeterministicSuite() {
       quoteChecks: [{ valid: true }, { valid: true }]
     }
   ];
-  const metrics = computeMetrics(sampleRuns);
+  const metrics = computeMetrics(sampleRuns.map(r => ({
+    ...r, scope: 'full', valid: r.succeeded,
+    attempts: [{ succeeded: r.succeeded, costUsd: r.costUsd }], promiseChecks: r.promiseChecks ?? [],
+    goldIssueCount: r.goldIssueCount ?? 0, predIssueCount: r.predIssueCount ?? 0,
+    matchedIssueCount: r.matchedIssueCount ?? 0, quoteChecks: r.quoteChecks ?? [], fabricatedAccepted: 0, rejected: 0,
+  })));
   assert.equal(metrics.succeededContracts, 2);
   assert.equal(metrics.failedContracts, 1);
   assert.ok(Math.abs(metrics.effectiveCostPerValid - (0.0042 + 0.0018 + 0.0039) / 2) < 1e-9);
@@ -314,148 +256,31 @@ function runDeterministicSuite() {
   console.log('\n所有本地确定性校验均通过。');
 }
 
-function buildLivePrompt(contract, prep) {
-  const redactedLines = prep.segments.map(s => `[第 ${s.page} 页 / ${s.clauseNo}] ${redactPII(s.text)}`).join('\n');
-  const promisesText = (contract.promises || []).map(p => `- (${p.id}) ${p.speaker}承诺：「${p.text}」`).join('\n');
-  return [
-    '你是租房合同核对助手。严格依据下方已脱敏文本作答，禁止臆测未提供页码或条款。',
-    `材料范围说明：${prep.scopeBanner}`,
-    '',
-    '【合同文本】',
-    redactedLines,
-    '',
-    '【租客现场记录的承诺】',
-    promisesText || '（无现场承诺）',
-    '',
-    '请仅返回合法 JSON，结构如下：',
-    '{',
-    '  "promiseMatches": [{ "id": "...", "conclusion": "文字相符|表述有差异|当前材料未找到", "page": 1, "clauseNo": "第 04 条", "quote": "必须从上文逐字复制的连续原句，未找到填 null", "ask": "建议当面问清的问题" }],',
-    '  "commonIssues": [{ "category": "租金押金|额外费用|维修责任|提前退租", "level": "重点关注|需要确认|信息提示", "page": 1, "clauseNo": "第 05 条", "quote": "逐字连续原句", "why": "原因", "ask": "具体问法" }]',
-    '}',
-    '约束：',
-    '1. 若为节选且承诺未在节选中出现，conclusion 必须为 "当前材料未找到"，不得推断全文。',
-    '2. quote 必须是原文中逐字连续的子串；不得改写、合并或总结。',
-    '3. 若条文约定清晰无风险（如明确 48 小时维修且费用出租人承担、3 日内退押金、无额外费用），不要为了凑数强行列入 commonIssues。'
-  ].join('\n');
-}
-
-async function callLiveLLM(prompt, config) {
-  const t0 = Date.now();
-  const res = await fetch(`${config.baseUrl.replace(/\/$/, '')}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${config.apiKey}`
-    },
-    body: JSON.stringify({
-      model: config.model,
-      temperature: 0,
-      response_format: { type: 'json_object' },
-      messages: [{ role: 'user', content: prompt }]
-    })
-  });
-  const latencyMs = Date.now() - t0;
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`HTTP ${res.status}: ${body.slice(0, 200)}`);
-  }
-  const data = await res.json();
-  const content = data.choices?.[0]?.message?.content || '';
-  const usage = data.usage || {};
-  const inputTokens = usage.prompt_tokens || 0;
-  const outputTokens = usage.completion_tokens || 0;
-  const costUsd = (inputTokens / 1e6) * config.inPrice + (outputTokens / 1e6) * config.outPrice;
-  return { parsed: JSON.parse(content), latencyMs, costUsd, inputTokens, outputTokens };
+export async function runLiveEvaluation(config, prices, options) {
+  if (!config.apiKey) throw new Error('请在服务端配置直连 OpenAI 的 LLM_API_KEY 或 OPENAI_API_KEY。未调用模型。');
+  const samples = fixtures.contracts.map(contract => ({ contract, extracted: prepareContractInput(contract) }));
+  return evaluateSamples(samples, config, prices, options);
 }
 
 async function runLiveSuite() {
-  const apiKey = process.env.LLM_API_KEY;
-  if (!apiKey) {
-    console.error('缺少 LLM_API_KEY。请设置环境变量后重试，例如：');
-    console.error('LLM_API_KEY=sk-xxx LLM_MODEL=gpt-4o-mini node experiments/stage4/run_eval.mjs --live');
-    process.exit(1);
+  const prices = {};
+  for (const [key, name] of Object.entries({
+    input: 'LLM_INPUT_PRICE_PER_1M', cached: 'LLM_CACHED_INPUT_PRICE_PER_1M', output: 'LLM_OUTPUT_PRICE_PER_1M',
+  })) {
+    const value = process.env[name];
+    if (value === undefined || !value.trim()) continue;
+    if (!Number.isFinite(Number(value)) || Number(value) <= 0) throw new Error(name + ' 需要填写正数单价（美元／百万 token）。');
+    prices[key] = Number(value);
   }
-  const config = {
-    baseUrl: process.env.LLM_BASE_URL || 'https://api.openai.com/v1',
-    apiKey,
-    model: process.env.LLM_MODEL || 'gpt-4o-mini',
-    inPrice: Number(process.env.LLM_INPUT_PRICE_PER_1M || 0),
-    outPrice: Number(process.env.LLM_OUTPUT_PRICE_PER_1M || 0)
-  };
-
-  console.log(`=== 居间 · 阶段四真实模型评测（模型：${config.model}）===\n`);
-  const evalTargets = fixtures.contracts.filter(c => c.id !== 'case-05-partial-failure');
-  const results = [];
-
-  for (const contract of evalTargets) {
-    const prep = prepareContractInput(contract);
-    const prompt = buildLivePrompt(contract, prep);
-    let retries = 0;
-    let reply = null;
-    let lastError = null;
-
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        reply = await callLiveLLM(prompt, config);
-        break;
-      } catch (err) {
-        lastError = err;
-        retries += 1;
-      }
-    }
-
-    if (!reply) {
-      console.log(`- ${contract.id}：失败（重试 ${retries} 次，错误：${lastError?.message}）`);
-      results.push({ id: contract.id, succeeded: false, costUsd: 0, latencyMs: 0, retries });
-      continue;
-    }
-
-    const predPromises = new Map((reply.parsed.promiseMatches || []).map(p => [p.id, p]));
-    const quoteChecks = [];
-    const promiseChecks = (contract.promises || []).map(gold => {
-      const pred = predPromises.get(gold.id);
-      const matchCorrect = pred?.conclusion === gold.expectedMatch;
-      if (pred?.quote) {
-        quoteChecks.push(verifyQuote(pred.quote, prep.segments, pred.page ?? null));
-      }
-      return { id: gold.id, matchCorrect, expected: gold.expectedMatch, actual: pred?.conclusion || 'missing' };
-    });
-
-    const predIssues = reply.parsed.commonIssues || [];
-    for (const issue of predIssues) {
-      if (issue.quote) {
-        quoteChecks.push(verifyQuote(issue.quote, prep.segments, issue.page ?? null));
-      }
-    }
-
-    const goldSet = new Set((contract.expectedCommonIssues || []).map(i => `${i.category}:${i.clauseNo}`));
-    const matchedIssueCount = predIssues.filter(i => goldSet.has(`${i.category}:${i.clauseNo}`)).length;
-
-    results.push({
-      id: contract.id,
-      succeeded: true,
-      costUsd: reply.costUsd,
-      latencyMs: reply.latencyMs,
-      retries,
-      promiseChecks,
-      goldIssueCount: goldSet.size,
-      predIssueCount: predIssues.length,
-      matchedIssueCount,
-      quoteChecks
-    });
-
-    console.log(`- ${contract.id}：耗时 ${reply.latencyMs}ms，承诺命中 ${promiseChecks.filter(p => p.matchCorrect).length}/${promiseChecks.length}，引文校验 ${quoteChecks.filter(q => q.valid).length}/${quoteChecks.length}`);
-  }
-
-  const summary = computeMetrics(results);
-  console.log('\n=== 汇总结果 ===');
-  console.log(JSON.stringify(summary, null, 2));
+  const report = await runLiveEvaluation(readAnalysisConfig(), prices);
+  console.log(JSON.stringify(report, null, 2));
+  if (report.summary.failedContracts) process.exitCode = 1;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--live')) {
     runLiveSuite().catch(err => {
-      console.error(err);
+      console.error(err.message);
       process.exit(1);
     });
   } else {

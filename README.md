@@ -1,6 +1,6 @@
 # 居间
 
-「居间」为租客整理看房、签约和空间布置中的决策与记录。当前可在同一台设备上完成看房、离场、复看，以及签约前的手动合同核对。响应式 Web 应用使用 **Modern Living Archive · 现代居住档案 V0.1.0** 设计系统。
+「居间」为租客整理看房、签约和空间布置中的决策与记录。当前可在同一台设备上完成看房、离场、复看，以及签约前的合同核对。本机可选择启用自动分析。响应式 Web 应用使用 **Modern Living Archive · 现代居住档案 V0.1.0** 设计系统。
 
 ## 运行看房应用
 
@@ -24,6 +24,14 @@ npm run dev
 
 手动核对在当前设备运行。合同文件、粘贴的文字和核实依据保存在这个浏览器。
 
+### 试用可选自动分析
+
+在合同核对页点「准备自动分析」，选择要核对的段落和现场承诺。可以额外遮盖姓名或地址，再逐段查看「本次发送内容」。点「确认发送分析」才会外发。返回的候选能定位到本机合同原句，点「采纳为待处理项」后可以记录答复、加入复看清单。核实依据仍由租客填写。
+
+自动分析当前用于本机试用。在项目根目录的 `.env.local` 中设置 `LLM_API_KEY`，也可使用服务端环境变量 `OPENAI_API_KEY`。默认模型为 `gpt-4o-mini`，可用 `LLM_MODEL` 指定账户可用且支持 JSON 输出的模型。重启 `npm run dev` 或 `npm run preview`，通过终端显示的 localhost 地址使用。服务直连 OpenAI 官方 API。缺少密钥、纯静态托管或从手机访问电脑的局域网地址时，均可手动核对。配置文件已加入 Git 忽略规则。
+
+在同一目录运行 `npm run eval:live` 可使用五份合成合同测量效果、耗时与用量。计价参数、指标及当前结果见 [AI 评测记录](docs/AI_DESIGN.md)。
+
 使用 `npm run build` 和 `npm run preview` 可操作生产构建。生产版首次在线打开并完成应用文件缓存后，可以在同一地址离线重开。部署或手机调试时使用 HTTPS，本机可使用 localhost。
 
 运行 `npm test` 验证本机存储规则。浏览器端流程使用 `npx playwright install chromium` 安装测试浏览器后运行 `npm run test:e2e`，或设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指向已安装的 Chrome 可执行文件。
@@ -35,7 +43,7 @@ npm run dev
 - [信息架构与业务流程](docs/IA.md) · 已定稿。首版导航、多房隔离、看房到合同核对的主流程、状态机与异常回退。
 - [技术可行性验证](docs/FEASIBILITY.md) · 第四阶段待补测项，以及没有安卓手机时的验证办法。
 - [合同分析 AI 设计与评测](docs/AI_DESIGN.md) · 已记录本地脱敏和引文校验结果，真实模型评测后补。
-- **[技术架构](docs/ARCHITECTURE.md) · [数据模型](docs/DATA_MODEL.md) · [开发顺序](docs/ROADMAP.md)** · 第六阶段已实现现场记录、离场复看及合同手动核对，下一项为可选自动分析。仓库级约定见 [AGENTS.md](AGENTS.md)。
+- **[技术架构](docs/ARCHITECTURE.md) · [数据模型](docs/DATA_MODEL.md) · [开发顺序](docs/ROADMAP.md)** · 第六阶段已接通自动分析的本机试用流程，待补真实模型评测，再按第五项评估首版发布范围。仓库级约定见 [AGENTS.md](AGENTS.md)。
 
 ## 预览样板
 
