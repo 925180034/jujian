@@ -1,0 +1,22 @@
+.candidate-import { overflow-wrap:anywhere }
+.candidate-import details { padding-block:4px }
+.candidate-import summary { cursor:pointer; line-height:1.6 }
+.candidate-image { display:block; max-width:100%; max-height:52dvh; width:auto; margin:8px auto; object-fit:contain }
+.candidate-fields,.candidate-fees { display:grid; gap:var(--space-3); border:0; padding:0; margin:0; min-width:0 }
+.candidate-fees legend { padding:0; margin-bottom:var(--space-2); font-weight:var(--weight-semibold) }
+.candidate-address { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:var(--space-2) }
+.candidate-address input,.candidate-fields input,.candidate-import select { width:100%; min-width:0 }
+.candidate-controls { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-3) }
+.candidate-fee { display:grid; grid-template-columns:minmax(0,1fr) minmax(85px,106px); gap:4px 8px; align-items:center; padding:8px 0; border-top:1px solid var(--border-soft) }
+.candidate-fee label { display:flex; gap:8px; align-items:center; font-variant-numeric:tabular-nums }
+.candidate-fee input { width:18px; height:18px; min-height:0; flex:none; accent-color:var(--accent) }
+.candidate-fee small,.candidate-history p,.candidate-match p,.candidate-history summary span { color:var(--muted); font-size:var(--text-sm) }
+.candidate-fee small { grid-column:1/-1 }
+.candidate-matches { background:var(--surface-warm); padding:var(--space-3); border:1px solid var(--border); border-radius:var(--radius-control) }
+.candidate-matches h3,.candidate-import section h3 { margin:0 0 6px; font-size:var(--text-body) }
+.candidate-match + .candidate-match,.candidate-history details + details { border-top:1px solid var(--border); padding-top:8px; margin-top:8px }
+.candidate-match p,.candidate-history p { margin:4px 0 }
+.candidate-history summary span { display:block }
+.candidate-history blockquote { margin:8px 0; border-inline-start:2px solid var(--border-control); padding-inline-start:10px; white-space:pre-wrap; max-height:240px; overflow:auto; font-size:var(--text-sm) }
+.candidate-import section { margin:12px 0 }
+.candidate-receipt { padding:10px; color:var(--success); background:var(--success-bg); border-radius:var(--radius-control) }

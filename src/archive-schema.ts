@@ -1,3 +1,7 @@
+import {validWindowStudy} from './core/daylight-study.ts';
+import {isHomeSketch, validSketchObservations, validSketchReferences} from './core/home-sketch.ts';
+import {isLivingExperience} from './core/living-experience.ts';
+import {validCandidateSources, validCandidateQuotes} from './core/candidate-import.ts';
 import { equalValue } from './core/equal-value.ts';
 import { validRiskBook, validRiskProofs, riskBookReferencesValid } from './core/risk-book.ts';
 import { isRentalLedger, validLedgerReferences } from './core/rental-ledger.ts';
@@ -67,6 +71,9 @@ const tasks: Rule = v => object(v) && Object.entries(v).every(([key, value]) => 
 const receipt = shape({ findingId: id, visitId: id, checkId: id, sourceRevision: positive, body: nonempty, speaker: text,
   checkTitle: nonempty, sourceCreatedAt: timestamp, accepted: bool, revision: positive, updatedAt: timestamp });
 const house = shape({
+  windowStudy: optional(validWindowStudy),
+  spatialSketch: optional(isHomeSketch),
+  livingExperience: optional(isLivingExperience), candidateSources: optional(validCandidateSources),
   riskBook: optional(validRiskBook), rentalLedger: optional(isRentalLedger),
   phaseAcknowledgements: optional(array(shape({ at: timestamp, phase: oneOf('movein', 'living', 'leaving'),
     review: shape({ versionId: id, questions: array(shape({ id, revision: positive, question: nonempty })) }) }))),
@@ -116,6 +123,9 @@ export function validateData(value: unknown): asserts value is ArchiveData<Packe
   for (const [table, rule] of Object.entries(fields)) requireValid(array(rule)(value[table]), '记录字段（' + table + '）');
   const data = value as unknown as ArchiveData<PackedFile>;
   const { house: h } = data;
+  requireValid(!h.spatialSketch || validSketchReferences(h.spatialSketch, data.findings), '户型标注的现场记录归属');
+  requireValid(validCandidateQuotes(h), '广告来源与报价');
+  requireValid(!h.spatialSketch || validSketchObservations(h.spatialSketch, h.livingExperience?.observations ?? []), '户型标注的观察出处');
   for (const rows of Object.keys(fields) as (keyof typeof fields)[]) {
     requireValid(data[rows].every(row => row.houseId === h.id), '房屋归属');
   }

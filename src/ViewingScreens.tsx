@@ -9,7 +9,7 @@ import type { GuideProfile } from './playbook';
 import { historicalTodo } from './contract-model';
 import { isOccupancyPhase, phaseOf } from './rental-journey';
 import { checklist, type Check, type CheckState, type Finding, type House, type ViewState } from './model';
-export type HousePage = 'contracts' | 'journey' | 'space' | import('./HouseRiskTools').RiskPage;
+export type HousePage = 'experience' | 'contracts' | 'journey' | 'space' | import('./HouseRiskTools').RiskPage;
 const fieldIcons = ['water', 'light', 'appliance', 'wallet'];
 const options: CheckState[] = ['未查', '已检查', '待复看'];
 function dateLabel(timestamp: number, time = false) {
@@ -22,9 +22,9 @@ export function closedVisit(data: ViewState) {
   return data.visits.some(entry => entry.visit.id === data.house?.visitId && entry.visit.endedAt !== undefined);
 }
 
-export function Home({ data, onStart, onVisit, onArchive, onOpen, onTodos, onCompare, onReport, onChanged }: {
+export function Home({ data, onStart, onVisit, onArchive, onOpen, onTodos, onCompare, onSelection, onImport, onReport, onChanged }: {
   data: ViewState; onStart: (title?: string) => void; onVisit: (id: string, checkId?: string) => void; onArchive: () => void;
-  onReport: () => void; onOpen: (target: HousePage) => void; onCompare: () => void; onTodos: () => void; onChanged: () => Promise<void>;
+  onSelection: () => void; onImport: () => void; onReport: () => void; onOpen: (target: HousePage) => void; onCompare: () => void; onTodos: () => void; onChanged: () => Promise<void>;
 }) {
   const house = data.house;
   const ended = closedVisit(data);
@@ -37,14 +37,15 @@ export function Home({ data, onStart, onVisit, onArchive, onOpen, onTodos, onCom
     <section className="home-hero" aria-labelledby="home-title">
       <div className="hero-copy">
         <h1 id="home-title">住进自己的生活<span className="title-stop">。</span></h1>
-        <p className="hero-lede">把现场看到的、当面说好的，记进每一套房的档案。</p>
+        <p className="hero-lede">先了解住进去的生活，再决定租不租。</p>
         <button className="primary-button" onClick={() => onStart()}>开始看房<Icon name="arrow"/></button>
+        <button type="button" className="text-button" onClick={onImport}>从房源截图建档</button>
         <button type="button" className="text-button" onClick={() => onOpen('payment')}>对方要求先付款？核对这套房</button>
         <details className="start-contract"><summary>已经拿到合同？</summary><button className="text-button" onClick={() => onOpen('contracts')}>核对合同</button></details>
       </div>
       <div className="hero-art" aria-hidden="true"><img src={threshold} alt=""/></div>
     </section>}
-    {data.houses.length >= 2 && <HomeComparison houses={data.houses} onOpen={onCompare}/>}
+    {data.houses.length >= 2 && <HomeComparison houses={data.houses} onOpen={onCompare} onSelection={onSelection}/>}
     {house && <div className="home-grid">
       <section className="prep-section" aria-labelledby="prep-title">
         {!viewing ? <><div className="section-head"><h2 id="prep-title">房屋工具</h2></div>
@@ -73,6 +74,7 @@ export function Home({ data, onStart, onVisit, onArchive, onOpen, onTodos, onCom
           {!ended && recent && <button className="recent-finding" onClick={() => onVisit(house.id, recent.checkId)}>
             <small>最近记录 · {recent.kind}</small><strong>{recent.body}</strong><Icon name="next"/></button>}
         <div className="inline-actions">
+          <button className="text-button" onClick={() => onOpen('experience')}>住进去的一天</button>
           <button className="text-button" onClick={() => onOpen('journey')}>租房步骤</button>
           {viewing && <button className="text-button" onClick={() => onOpen('contracts')}>核对合同</button>}
 
@@ -95,10 +97,10 @@ export function Profile({ data, onArchive }: { data: ViewState; onArchive: () =>
   </>;
 }
 
-export function Visit({ data, check, onSwitch, onNewHouse, onSelect, onStatus, onDefect, onRecord, onAdd, onReview, onTodos, onContracts, onCaptured, onRisks, busy }: {
+export function Visit({ data, check, onSwitch, onNewHouse, onSelect, onStatus, onDefect, onRecord, onAdd, onReview, onTodos, onContracts, onCaptured, onRisks, onExperience, busy }: {
   data: ViewState; check?: Check; onSwitch: () => void; onNewHouse: () => void; onSelect: (id: string) => void;
   onStatus: (check: Check, status: CheckState) => void; onDefect: (check: Check, text: string) => void; onRecord: (check: Check, finding?: Finding) => void; onAdd: () => void;
-  onRisks: () => void; onCaptured: () => void; onReview: () => void; onTodos: () => void; onContracts: () => void; busy: boolean;
+  onExperience: () => void; onRisks: () => void; onCaptured: () => void; onReview: () => void; onTodos: () => void; onContracts: () => void; busy: boolean;
 }) {
   const [capture, setCapture] = useState(false);
   const records = data.findings.filter(record => record.checkId === check?.id);
@@ -116,6 +118,7 @@ export function Visit({ data, check, onSwitch, onNewHouse, onSelect, onStatus, o
         <button type="button" className="text-button" onClick={()=>setCapture(true)}>现场速记</button></div>}
       {capture && check && <QuickCapture key={check.visitId} check={check} checks={data.checks} onClose={()=>setCapture(false)} onSaved={()=>{setCapture(false);onCaptured();}}/>}
       {data.house && !isOccupancyPhase(phaseOf(data.house)) && <button className="text-button" onClick={onReview} disabled={busy}>结束本次看房<Icon name="arrow"/></button>}
+      <button className="text-button" onClick={onExperience} disabled={busy}>记居住体验</button>
       <button className="text-button" onClick={onRisks} disabled={busy}>个性化避坑清单</button>
       <button className="text-button" onClick={onTodos} disabled={busy}>复看待办（{data.todos.filter(todo => !todo.done && !historicalTodo(todo, data.contracts[0]?.id)).length}）</button>
       <button className="text-button" onClick={onContracts} disabled={busy}><Icon name="contract"/>核对合同</button></div>

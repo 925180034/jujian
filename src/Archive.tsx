@@ -12,8 +12,8 @@ import type { House, ViewState } from './model';
 
 
 type Panel = { type: 'transfer'; house?: House } | { type: 'cost' | 'profile'; house: House } | { type: 'compare' };
-export function Archive({data, onVisit, onStart, onOpen, onDelete, onRefresh, onRestored, onReport, initialCompare}: {
-  data: ViewState; onVisit: (id:string)=>void; onStart: ()=>void; onOpen: (page:HousePage,id:string)=>void;
+export function Archive({data, onVisit, onStart, onImport, onOpen, onDelete, onRefresh, onRestored, onReport, initialCompare}: {
+  data: ViewState; onVisit: (id:string)=>void; onStart: ()=>void; onImport: ()=>void; onOpen: (page:HousePage,id:string)=>void;
   onReport: (h:House)=>void; onDelete: (h:House)=>void; onRefresh: ()=>Promise<void>; onRestored: (id:string,status:'restored'|'existing')=>Promise<void>;
   initialCompare?: boolean;
 }) {
@@ -31,6 +31,7 @@ export function Archive({data, onVisit, onStart, onOpen, onDelete, onRefresh, on
   return <>
     <div className="page-heading"><div><p className="eyebrow">本机档案</p><h1 id="archive-title" tabIndex={-1}>房屋档案</h1></div>
       <div className="inline-actions"><button className="primary-button" onClick={onStart}><Icon name="add"/>新建房屋</button>
+      <button className="text-button" onClick={onImport}>导入房源截图</button>
       {data.houses.length > 1 && <button className="secondary-button" onClick={() => setPanel({type:'compare'})}>房源对比</button>}
       <button className="text-button" onClick={() => setPanel({type:'transfer'})}>恢复备份</button></div></div>
     {failed && <p role="alert">读取房源摘要失败。<button className="text-button" onClick={() => setAttempt(v=>v+1)}>重读摘要</button></p>}
@@ -47,7 +48,8 @@ export function Archive({data, onVisit, onStart, onOpen, onDelete, onRefresh, on
             {f && ' · 待书面落实 ' + f.unwritten + ' 项'}{f && f.priority > 0 && ' · 重点待核实 ' + f.priority + ' 项'}
             {risk.open > 0 && ' · 避坑待跟进 ' + risk.open + ' 项'}{risk.critical > 0 && '（含红线）'}
             {f && f.defects.length > 0 && ' · 硬伤 ' + f.defects.length + ' 项'}</small></span><Icon name="next" className="row-arrow"/></button>
-          <div className="archive-actions"><button className="text-button" onClick={() => onOpen('journey',house.id)}>租房步骤</button>
+          <div className="archive-actions"><button className="text-button" onClick={() => onOpen('experience',house.id)}>居住体验与复看</button>
+          <button className="text-button" onClick={() => onOpen('journey',house.id)}>租房步骤</button>
           <button className="text-button" onClick={() => onOpen('contracts',house.id)}>核对合同</button>
           <button className="text-button" onClick={() => onOpen('space',house.id)}>空间布置</button>
           <button className="text-button" onClick={() => setPanel({type:'cost',house})}>填写房屋费用</button>

@@ -1,3 +1,4 @@
+import { dimensionLabels, effectLabels, periodLabels, sourceLabels } from './core/living-experience.ts';
 import {moveoutMaterials} from './moveout-materials.ts';
 import { riskBookReport } from './core/risk-book.ts';
 import { rentalLedgerReport, type LedgerProof } from './core/rental-ledger.ts';
@@ -10,7 +11,7 @@ import { encodeFile, maxBackupBytes, originalKind } from './archive-files.ts';
 import { segmentLabel as source, selectedRange } from './contract-scope.ts';
 import { phaseLabels, stageOf } from './rental-journey.ts';
 
-export interface ReportSections { moveoutMaterials?: boolean; contractOriginals?: boolean; risks?: boolean; ledger?: boolean; visits: boolean; photos: boolean; photoOriginals?: boolean; contracts: boolean; fullText: boolean; todos: boolean }
+export interface ReportSections { living?: boolean; moveoutMaterials?: boolean; contractOriginals?: boolean; risks?: boolean; ledger?: boolean; visits: boolean; photos: boolean; photoOriginals?: boolean; contracts: boolean; fullText: boolean; todos: boolean }
 export const defaultReportSections: ReportSections = { moveoutMaterials:false, contractOriginals:false, risks: true, ledger: true, visits: true, photos: true, photoOriginals: false, contracts: true, fullText: false, todos: true };
 const escaped: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function html(s: string) { return s.replace(/[&<>"']/g, char => escaped[char]); }
@@ -71,7 +72,7 @@ function groupBy<T>(rows: T[], key: (row: T) => string) {
 }
 
 export async function exportEvidenceReport(houseId: string, selected: ReportSections = defaultReportSections) {
-  if (!selected.visits && !selected.contracts && !selected.todos && !selected.risks && !selected.ledger) throw new Error('请至少选择一组报告内容。');
+  if (!selected.visits && !selected.contracts && !selected.todos && !selected.risks && !selected.ledger && !selected.living) throw new Error('请至少选择一组报告内容。');
   const data = await readHouseArchive(houseId);
   const content: string[] = [];
   const contractBytes = selected.contracts && selected.contractOriginals ?
@@ -88,6 +89,22 @@ export async function exportEvidenceReport(houseId: string, selected: ReportSect
         row.links.map(link=>'<a href="#'+html(link.target)+'">'+html(link.label)+'</a>').join(' · ')+'</dd>');
     }
     content.push('</dl></section>');
+  }
+  if (selected.living) {
+    const living=data.house.livingExperience;
+    content.push('<section><h2>居住体验与复看记录</h2>');
+    for (const o of living?.observations ?? []) {
+      content.push('<article><h3>'+html(o.room)+' · '+dimensionLabels[o.dimension]+'</h3><p>'+(o.source==='reported'?'获知时间　':o.timeBasis==='entry'?'录入时间　':'观察时间　')+time(Date.parse(o.observedAt))+' · '+
+        periodLabels[o.period]+' · '+sourceLabels[o.source]+' · '+effectLabels[o.effect]+'</p><p>'+html(o.note)+'</p>'+
+        (o.conditions?'<p>观察条件　'+html(o.conditions)+'</p>':'')+
+        (o.window?'<p>窗户状态　'+(o.window==='closed'?'关窗':'开窗')+'</p>':'')+'</article>');
+    }
+    if (!living?.observations.length) content.push('<p>尚无居住体验观察。</p>');
+    for (const task of living?.revisitTasks ?? []) {
+      content.push('<p>'+html(task.title)+'　'+html(task.room)+' · '+periodLabels[task.period]+' · '+
+        (task.resultObservationId?'已记录现场结果':'待复看')+'</p>');
+    }
+    content.push('</section>');
   }
   if (selected.visits) {
     const checks = groupBy(data.checks, c => c.visitId);

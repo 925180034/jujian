@@ -165,7 +165,7 @@ async function readDeletionScope<M extends Mode>(tx: Transaction<M>, houseId: st
     contractItems.map(i => [i.id, i.revision, i.replies?.length ?? 0]), todos.map(t => [t.id, t.revision]),
     analyses.map(a => [a.versionId, a.requestId, a.attemptId, a.status, a.updatedAt, a.accepted.length]),
     house.rentalTasks, house.handoverReceipts, house.rentalBudget, house.decisionCosts, house.guideProfile,
-    house.riskBook, house.rentalLedger, house.phaseAcknowledgements,
+    house.riskBook, house.rentalLedger, house.phaseAcknowledgements, house.livingExperience, house.candidateSources, house.spatialSketch, house.windowStudy,
     keys.tenancyEvidence, house.roomLayouts, house.lastRoomLayout, house.measuredRooms,
   ]);
   const summary: HouseDeletionSummary = {
@@ -174,8 +174,8 @@ async function readDeletionScope<M extends Mode>(tx: Transaction<M>, houseId: st
     segments: contracts.reduce((total, version) => total + version.segments.length, 0),
     analyses: analyses.length, contractItems: contractItems.length, todos: todos.length,
     rentalPlans: isOccupancyPhase(phaseOf(house)) || stageOf(house) === '租房准备' || house.revisitAt ||
-      house.riskBook || house.rentalLedger || house.phaseAcknowledgements?.length || house.rentalBudget || house.handoverReceipts?.length || house.decisionCosts || house.guideProfile || Object.keys(house.rentalTasks ?? {}).length ? 1 : 0,
-    layouts: Object.keys(house.roomLayouts ?? {}).length + (house.measuredRooms?.length ?? 0),
+      house.livingExperience || house.candidateSources?.length || house.riskBook || house.rentalLedger || house.phaseAcknowledgements?.length || house.rentalBudget || house.handoverReceipts?.length || house.decisionCosts || house.guideProfile || Object.keys(house.rentalTasks ?? {}).length ? 1 : 0,
+    layouts: Number(!!house.windowStudy) + Number(!!house.spatialSketch) + Object.keys(house.roomLayouts ?? {}).length + (house.measuredRooms?.length ?? 0),
   };
   return { summary, keys };
 }
@@ -210,35 +210,37 @@ export function deleteHouse(houseId: string, expectedSummary: HouseDeletionSumma
   });
 }
 
-export async function createHouse(id: string, visitId: string, name: string, profile?: GuideProfile): Promise<void> {
+export function createHouse(id: string, visitId: string, name: string, profile?: GuideProfile): Promise<void> {
+  return transact('readwrite', tx => createHouseInTransaction(tx, id, visitId, name, profile));
+}
+
+export async function createHouseInTransaction(tx: Write, id: string, visitId: string, name: string, profile?: GuideProfile): Promise<void> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('请填写房源简称。');
   if (!id || !visitId) throw scopeError();
   if (profile !== undefined && !validGuideProfile(profile)) throw new Error('请核对房型和区域。');
-  await transact('readwrite', async tx => {
-    if (await tx.objectStore('deletedHouses').getKey(id) !== undefined) throw scopeError();
-    const houses = tx.objectStore('houses');
-    const existing = await houses.get(id);
-    if (existing) {
-      if (existing.visitId !== visitId || existing.name !== trimmed) throw scopeError();
-      if (profile && !sameGuideProfile(existing.guideProfile, profile)) throw conflictError();
-      await requireOpenVisit(tx, id, visitId);
-      const checkId = await rememberedCheck(tx, existing, await visitChecks(tx, id, visitId));
-      if (!checkId) throw scopeError();
-      await remember(tx, id, visitId, checkId);
-      return;
-    }
-    if (await tx.objectStore('visits').get(visitId)) throw scopeError();
-    const createdAt = Date.now();
-    await houses.add({ id, visitId, name: trimmed, createdAt, stage: '看房中',
-      ...(profile && Object.keys(profile).length ? { guideProfile: profile } : {}) });
-    await tx.objectStore('visits').add({ id: visitId, houseId: id, createdAt });
-    const checks = checklist.map(([title, hint], order): Check => ({
-      id: visitId + '/' + order, houseId: id, visitId, title, hint, order, status: '未查', revision: 1,
-    }));
-    for (const check of checks) await tx.objectStore('checks').add(check);
-    await remember(tx, id, visitId, checks[0].id);
-  });
+  if (await tx.objectStore('deletedHouses').getKey(id) !== undefined) throw scopeError();
+  const houses = tx.objectStore('houses');
+  const existing = await houses.get(id);
+  if (existing) {
+    if (existing.visitId !== visitId || existing.name !== trimmed) throw scopeError();
+    if (profile && !sameGuideProfile(existing.guideProfile, profile)) throw conflictError();
+    await requireOpenVisit(tx, id, visitId);
+    const checkId = await rememberedCheck(tx, existing, await visitChecks(tx, id, visitId));
+    if (!checkId) throw scopeError();
+    await remember(tx, id, visitId, checkId);
+    return;
+  }
+  if (await tx.objectStore('visits').get(visitId)) throw scopeError();
+  const createdAt = Date.now();
+  await houses.add({ id, visitId, name: trimmed, createdAt, stage: '看房中',
+    ...(profile && Object.keys(profile).length ? { guideProfile: profile } : {}) });
+  await tx.objectStore('visits').add({ id: visitId, houseId: id, createdAt });
+  const checks = checklist.map(([title, hint], order): Check => ({
+    id: visitId + '/' + order, houseId: id, visitId, title, hint, order, status: '未查', revision: 1,
+  }));
+  for (const check of checks) await tx.objectStore('checks').add(check);
+  await remember(tx, id, visitId, checks[0].id);
 }
 
 export async function selectHouse(houseId: string, checkId?: string): Promise<void> {

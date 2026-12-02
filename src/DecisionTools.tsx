@@ -29,7 +29,7 @@ export function costLabel(costs?: DecisionCosts) {
   return (complete ? '预计月支出 ' : '已知月支出 ') + '¥' + total.toLocaleString('zh-CN', {maximumFractionDigits: 2});
 }
 
-export function HomeComparison({houses, onOpen}: {houses: House[]; onOpen: () => void}) {
+export function HomeComparison({houses, onOpen, onSelection}: {houses: House[]; onOpen: () => void; onSelection: () => void}) {
   const [facts, setFacts] = useState<Record<string, DecisionFacts>>({});
   const active = houses.filter(h => stageOf(h) !== '已放弃');
   const priced = active.map(h => ({ house: h, month: monthlyEstimate(h.decisionCosts) }))
@@ -50,8 +50,9 @@ export function HomeComparison({houses, onOpen}: {houses: House[]; onOpen: () =>
   } else if (active.length >= 2 && active.slice(0, 2).every(h => facts[h.id]) && active.slice(0, 2).some(h => facts[h.id].unwritten)) {
     summary = active.slice(0, 2).map(h => h.name + '有 ' + facts[h.id].unwritten + ' 条承诺待书面落实').join('，') + '。';
   }
-  return <section className="home-comparison"><div><h2>房源对比</h2><p>{summary}</p></div>
-    <button type="button" className="secondary-button" onClick={onOpen}>查看房源对比</button></section>;
+  return <section className="home-comparison"><div><h2>哪套更适合我？</h2><p>{summary}</p></div>
+    <div className="inline-actions"><button className="primary-button" onClick={onSelection}>按我的偏好选房</button>
+    <button type="button" className="text-button" onClick={onOpen}>查看房源对比</button></div></section>;
 }
 
 export function CostsForm({house, facts, onClose, onSaved}: {house: House; facts?: DecisionFacts; onClose: () => void; onSaved: () => Promise<void>}) {

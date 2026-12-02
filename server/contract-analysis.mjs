@@ -1,5 +1,6 @@
+import { validSelectionBrief } from '../src/core/selection-brief.ts';
 import { createHash } from 'node:crypto';
-import { AnalysisError, analyzeWithOpenAI, readAnalysisConfig } from './openai-analysis.mjs';
+import { AnalysisError, analyzeWithOpenAI, analyzeSelection, readAnalysisConfig } from './openai-analysis.mjs';
 
 export { analyzeWithOpenAI, readAnalysisConfig };
 
@@ -77,6 +78,15 @@ function materialFrom(body, policyVersion) {
   return { scope: body.scope, segments: copyRows(body.segments), promises: copyRows(body.promises) };
 }
 
+function selectionFrom(body, policyVersion) {
+  if (!onlyFields(body,['requestId','confirmed','policyVersion','summary']) || body.confirmed !== true ||
+    typeof body.requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(body.requestId) || !validSelectionBrief(body.summary)) {
+    throw new AnalysisError(400, '请核对匿名选房摘要并确认发送。');
+  }
+  if (body.policyVersion !== policyVersion) throw new AnalysisError(409, '服务配置已变化，请重新查看处理说明。');
+  return body.summary;
+}
+
 function respond(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(JSON.stringify(body));
@@ -88,7 +98,7 @@ export function createAnalysisMiddleware({ config = readAnalysisConfig(), fetchI
   let calls = [];
   let active = 0;
 
-  async function run(requestId, material, device) {
+  async function run(requestId, material, device, analyze) {
     const fingerprint = createHash('sha256').update(JSON.stringify(material)).digest('hex');
     const entry = recent.get(requestId) ?? { fingerprint };
     if (entry.fingerprint !== fingerprint) throw new AnalysisError(409, '发送内容已变化，请生成新的请求。');
@@ -101,7 +111,7 @@ export function createAnalysisMiddleware({ config = readAnalysisConfig(), fetchI
     calls.push(now);
     active++;
     recent.set(requestId, entry);
-    entry.task = analyzeWithOpenAI(material, config, { fetchImpl, timeoutMs });
+    entry.task = analyze(material, config, { fetchImpl, timeoutMs });
     try {
       return await entry.task;
     } catch (error) {
@@ -116,7 +126,9 @@ export function createAnalysisMiddleware({ config = readAnalysisConfig(), fetchI
   }
 
   return async function analysisMiddleware(req, res, next) {
-    if (req.url?.split('?')[0] !== '/api/contract-analysis') return next();
+    const endpoint = req.url?.split('?')[0];
+    const selection = endpoint === '/api/selection-analysis';
+    if (!selection && endpoint !== '/api/contract-analysis') return next();
     try {
       const origin = gate ? gate.origin(req) : localOrigin(req);
       if (req.method === 'GET') {
@@ -128,9 +140,9 @@ export function createAnalysisMiddleware({ config = readAnalysisConfig(), fetchI
       if (!origin || req.headers.origin !== origin) throw new AnalysisError(403, '仅接受指定同源页面的分析请求。');
       if (!info.available) throw new AnalysisError(503, '自动分析服务未启用。');
       const body = await readBody(req);
-      const material = materialFrom(body, info.policyVersion);
+      const material = selection ? selectionFrom(body, info.policyVersion) : materialFrom(body, info.policyVersion);
       const device = gate?.identify(req,res);
-      const result = await run(device ? device + '/' + body.requestId : body.requestId, material, device);
+      const result = await run([endpoint, device, body.requestId].join('/'), material, device, selection ? analyzeSelection : analyzeWithOpenAI);
       respond(res, 200, { requestId: body.requestId, ...result });
     } catch (error) {
       const safe = error instanceof AnalysisError ? error : new AnalysisError(500, '自动分析暂时不可用。');

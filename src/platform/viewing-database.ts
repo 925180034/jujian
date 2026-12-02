@@ -24,6 +24,7 @@ interface ViewingDatabase extends DBSchema {
   visits: { key: string; value: StoredVisit; indexes: { byHouse: string } };
   checks: { key: string; value: Check; indexes: { byVisit: [string, string] } };
   findings: { key: string; value: Finding; indexes: { byVisit: [string, string] } };
+  preferences: { key: string; value: import('../core/selection.ts').SearchPreferences };
   locations: { key: string; value: Location };
   todos: { key: string; value: FollowUp; indexes: { byHouse: string; bySource: [string, string, string] } };
   contracts: { key: string; value: ContractVersion; indexes: { byNumber: [string, number] } };
@@ -31,16 +32,15 @@ interface ViewingDatabase extends DBSchema {
 }
 
 export const houseRecordStores = ['visits', 'checks', 'findings', 'todos', 'contracts', 'contractItems', 'analyses', 'tenancyEvidence'] as const;
-const stores = ['houses', 'locations', 'deletedHouses', ...houseRecordStores] as const;
+const stores = ['houses', 'locations', 'preferences', 'deletedHouses', ...houseRecordStores] as const;
 export type Mode = 'readonly' | 'readwrite';
 export type Transaction<M extends Mode> = IDBPTransaction<ViewingDatabase, typeof stores, M>;
 export type Write = Transaction<'readwrite'>;
 
 export function openViewingDatabase() {
-  // Older clients replace whole findings without preserving retained originals.
-  // Opening v8 fences their writes without rewriting any existing records.
-  return openDB<ViewingDatabase>(databaseName, 8, {
+  return openDB<ViewingDatabase>(databaseName, 9, {
     async upgrade(db, oldVersion, _newVersion, tx) {
+      if (oldVersion < 9) db.createObjectStore('preferences');
       if (oldVersion < 7) db.createObjectStore('tenancyEvidence', { keyPath: 'id' }).createIndex('byHouse', 'houseId');
       if (oldVersion < 1) {
         db.createObjectStore('houses', { keyPath: 'id' });

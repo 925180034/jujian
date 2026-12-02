@@ -23,10 +23,10 @@ function providerReply() {
 
 // Use the same streamed request interface as Connect without binding a port.
 async function call(handler: Function, method: string, body?: unknown, options: {
-  headers?: Record<string, string | undefined>, remote?: string, chunks?: string[],
+  headers?: Record<string, string | undefined>, remote?: string, chunks?: string[], path?: string,
 } = {}) {
   const req = Object.assign(Readable.from((options.chunks ?? (body === undefined ? [] : [JSON.stringify(body)])).map(s => Buffer.from(s))), {
-    method, url: '/api/contract-analysis', socket: { remoteAddress: options.remote ?? '127.0.0.1' },
+    method, url: options.path ?? '/api/contract-analysis', socket: { remoteAddress: options.remote ?? '127.0.0.1' },
     headers: { host: 'localhost:5173', origin, 'content-type': 'application/json', ...options.headers },
   });
   let status = 0;
@@ -167,4 +167,31 @@ test('timeout, throttling, and malformed provider responses allow retry without 
     if (expected === 502) assert.deepEqual(response.output.usage, { inputTokens: 60, outputTokens: 8 });
   }
   assert.equal(attempts, 4);
+});
+
+
+test('选房分析仅接收确认过的匿名枚举，输出必须指向提交的事实', async () => {
+  const path = {path:'/api/selection-analysis'};
+  const summary = {priorities:['quiet'], homes:[
+    {id:'H1',facts:[{topic:'quiet',state:'observed-negative'}]},
+    {id:'H2',facts:[{topic:'quiet',state:'unknown'}]}
+  ]};
+  let output = {topics:['quiet']};
+  let calls = 0;
+  const middleware = createAnalysisMiddleware({config,fetchImpl:async (_url:string, options:RequestInit) => {
+    calls++;
+    const received = JSON.parse(JSON.parse(String(options.body)).messages[1].content);
+    assert.deepEqual(received,summary);
+    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(output)}}]});
+  }});
+  const info = (await call(middleware,'GET',undefined,path)).output;
+  const body = {requestId:'selection-1',confirmed:true,policyVersion:info.policyVersion,summary};
+  assert.equal((await call(middleware,'POST',{...body,confirmed:false},path)).status,400);
+  assert.equal((await call(middleware,'POST',{...body,summary:{...summary,address:'私密地址'}},path)).status,400);
+  assert.equal(calls,0);
+  assert.deepEqual((await call(middleware,'POST',body,path)).output.topics,['quiet']);
+  assert.deepEqual((await call(middleware,'POST',body,path)).output.topics,['quiet']);
+  assert.equal(calls,1);
+  output = {topics:['invented']};
+  assert.equal((await call(middleware,'POST',{...body,requestId:'selection-2'},path)).status,502);
 });

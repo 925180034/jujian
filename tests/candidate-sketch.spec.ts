@@ -1,0 +1,57 @@
+import {readFile} from 'node:fs/promises';
+import {expect,test} from '@playwright/test';
+
+test('两张同图广告逐张本机核对后人工归入同房，两个渠道报价均可回查',async({page})=>{
+  test.setTimeout(100000);
+  await page.goto('/');
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await button('从房源截图建档').click();
+  const jpg=await readFile('tests/fixtures/contracts/printed-rent.jpg');
+  await page.getByLabel('选择房源截图（可多选）').setInputFiles(['第一张.jpg','第二张.jpg'].map(name=>({name,mimeType:'image/jpeg',buffer:jpg})));
+  await button('在本机识别截图').click();
+  await expect(page.getByLabel('广告文字')).toHaveValue(/2\s*5\s*0\s*0/,{timeout:70000});
+  await page.getByLabel('广告文字').fill('小区：青竹里\n房号：703\n月租 2500 元/月\n渠道：贝壳找房');
+  await button('提取并核对房源').click();
+  await expect(page.getByLabel('房源简称')).toHaveValue('青竹里 703');
+  await button('确认新建候选房源').click();
+  await expect(page.getByText('逐条核对 · 2 / 2')).toBeVisible();
+  await page.getByLabel('广告文字').fill('房源名称：另一条广告\n月租 2800 元/月\n渠道：房东微信');
+  await button('提取并核对房源').click();
+  await expect(page.getByText('截图文件相同',{exact:true})).toBeVisible();
+  await expect(button('确认归入所选房源')).toBeDisabled();
+  await page.getByLabel('保存到哪套房').selectOption({label:'青竹里 703 · 看房中'});
+  await button('确认归入所选房源').click();
+  await expect(page.getByRole('status').filter({hasText:'已核对保存 2 条'})).toBeVisible();
+  await page.getByText('查看已导入的渠道与报价',{exact:true}).click();
+  await expect(page.locator('.candidate-history')).toContainText('2,500 元/月');
+  await expect(page.locator('.candidate-history')).toContainText('2,800 元/月');
+  await expect(page.locator('.candidate-history details')).toHaveCount(2);
+  await button('完成').click();
+  await button('房屋档案').click();
+  await expect(page.locator('.archive-entry')).toHaveCount(1);
+});
+
+test('在手机尺寸简图中布置房间，把缺陷挂到本房现场观察，重开后仍可回查',async({page})=>{
+  test.setTimeout(100000);
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await page.goto('/');
+  await button('开始看房').click(); await page.getByLabel('房源简称').fill('枫庭');
+  await button('建立档案').click(); await button('添加记录').click();
+  await page.getByLabel('记录内容').fill('床头外墙有水印'); await button('保存记录').click();
+  await button('房屋档案').click(); await button('空间布置').click();
+  await page.getByText('本房户型简图与空间标注',{exact:true}).click();
+  await button('添加第一个房间').click();
+  await page.getByLabel('宽度（格）').fill('6');
+  await button('添加窗户').click(); await page.getByLabel('标记说明').fill('南窗');
+  await button('添加缺陷').click(); await page.getByLabel('标记说明').fill('床头水印');
+  await page.getByLabel('关联本房记录').selectOption({label:'现场观察 · 床头外墙有水印'});
+  await button('添加房间').click(); await page.getByLabel('房间名称').fill('客厅'); await button('保存本房简图').click();
+  await expect(page.getByText('简图已保存在「枫庭」。')).toBeVisible();
+  await button('房屋档案').click(); await button('空间布置').click();
+  await page.getByText('本房户型简图与空间标注',{exact:true}).click();
+  await expect(page.getByLabel('当前房间')).toHaveValue(/.+/);
+  await expect(page.getByLabel('宽度（格）')).toHaveValue('6');
+  await page.getByLabel('查看或编辑标记').selectOption({label:'缺陷 2 · 床头水印'});
+  await expect(page.locator('.sketch-source')).toContainText('床头外墙有水印');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});

@@ -1,0 +1,24 @@
+.home-sketch { margin-block:var(--space-3); background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-control); padding:var(--space-4); min-width:0 }
+.home-sketch>summary { cursor:pointer; font-weight:var(--weight-semibold) }
+.sketch-editor,.sketch-controls,.sketch-room-fields,.sketch-annotation,.sketch-marker-fields { display:grid; gap:var(--space-3); min-width:0 }
+.sketch-editor { padding-top:var(--space-3) }
+.sketch-editor select,.sketch-editor input { min-width:0; width:100% }
+.sketch-controls { border:0; margin:0; padding:0 }
+.sketch-map { width:100%; height:clamp(200px,40vh,390px); touch-action:none; border:1px solid var(--border); border-radius:var(--radius-control); background:var(--surface-warm); user-select:none }
+.sketch-room,.sketch-pin { cursor:grab }
+.sketch-room>rect { fill:var(--surface); stroke:var(--fg-2); stroke-width:2 }
+.sketch-room.active>rect { fill:var(--surface-sage); stroke:var(--accent); stroke-width:3 }
+.sketch-room text { fill:var(--fg); font:14px var(--font-body); pointer-events:none }
+.sketch-pin circle { fill:var(--info); stroke:var(--surface); stroke-width:2 }
+.sketch-pin.defect circle { fill:var(--warn) }
+.sketch-pin.door circle { fill:var(--accent) }
+.sketch-pin.active circle { stroke:var(--fg); stroke-width:3 }
+.sketch-pin text { pointer-events:none; font:bold 14px var(--font-body); fill:var(--surface) }
+.sketch-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2) }
+.sketch-toolbar>.field { flex:1; min-width:120px }
+.sketch-numbers { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(112px,45%),1fr)); gap:var(--space-2) }
+.sketch-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2) }
+.sketch-annotation { border-block:1px solid var(--border); padding-block:var(--space-3) }
+.sketch-annotation h3,.sketch-source p { margin:0 }
+.sketch-source { border-inline-start:3px solid var(--accent); background:var(--surface-warm); padding:var(--space-3); display:grid; gap:6px; overflow-wrap:anywhere; white-space:pre-wrap }
+.sketch-remove,.sketch-marker-fields>.text-button { justify-self:start }

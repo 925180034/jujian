@@ -14,7 +14,7 @@ type Action = 'backup' | 'report' | 'restore';
 type Preview = Awaited<ReturnType<typeof inspectHouseBackup>>;
 const choices = [['backup', '完整备份'], ['report', '证据报告'], ['restore', '恢复备份']] as const;
 const sections = [['moveoutMaterials', '列出退租材料目录及待补事项'], ['visits', '到访、检查项与现场记录（含交接留档）'], ['photos', '附现场照片'], ['photoOriginals', '附已保留的照片原文件（含原始元数据）'], ['contracts', '合同各版、引文、答复与核实依据'],
-  ['contractOriginals', '附合同原文件（含未遮盖的身份及签名等信息）'], ['fullText', '附全部可读合同原文'], ['todos', '复看待办与沟通答复'], ['risks', '分阶段避坑事实、所引合同原句及跟进历史'], ['ledger', '报价、实付、押金结算及凭据说明']] as const;
+  ['contractOriginals', '附合同原文件（含未遮盖的身份及签名等信息）'], ['fullText', '附全部可读合同原文'], ['todos', '复看待办与沟通答复'], ['living', '居住体验原话、观察条件与复看结果'], ['risks', '分阶段避坑事实、所引合同原句及跟进历史'], ['ledger', '报价、实付、押金结算及凭据说明']] as const;
 function downloadName(houseName: string, report: boolean) {
   const name = houseName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim().slice(0, 64) || '房屋';
   const date = new Date();
@@ -159,7 +159,7 @@ export function ArchiveTransfer({ house, onClose, onRestored, initialAction, lea
           {encrypt && <><label className="field">设置备份密码<input type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
           <label className="field">重复备份密码<input type="password" autoComplete="new-password" value={repeat} onChange={e=>setRepeat(e.target.value)}/></label></>}</>}
         <p className="muted">{isReport ? '文件含所选原话、姓名及附件，生成后可自行分享。' : encrypt ? '解锁需要此密码，居间无法找回密码。' : '备份为未加密文件，包含私人资料，请保存到可信位置。'}</p>
-        <button type="button" className="primary-button" disabled={busy || (isReport && !selected.visits && !selected.contracts && !selected.todos && !selected.risks && !selected.ledger)}
+        <button type="button" className="primary-button" disabled={busy || (isReport && !selected.visits && !selected.contracts && !selected.todos && !selected.risks && !selected.ledger && !selected.living)}
           onClick={exportFile}>{isReport ? '导出证据报告' : '下载完整备份'}</button>
       </>}
       {(feedback || busy) && <p role="status">{busy ? '正在处理文件…' : feedback} {download && <a href={download.url} download={download.name}>再次下载</a>}</p>}

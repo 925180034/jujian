@@ -52,6 +52,10 @@ export interface House {
   rentalBudget?: RentalBudget;
   decisionCosts?: DecisionCosts;
   guideProfile?: GuideProfile;
+  windowStudy?: import('./core/daylight-study.ts').WindowStudy;
+  spatialSketch?: import('./core/home-sketch.ts').HomeSketchData;
+  livingExperience?: import('./core/living-experience.ts').LivingExperience;
+  candidateSources?: import('./core/candidate-import.ts').CandidateSource[];
   riskBook?: RiskBook;
   rentalLedger?: RentalLedger;
   measuredRooms?: MeasuredRoom[];

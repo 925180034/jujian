@@ -20,6 +20,32 @@ const exampleProfiles: Record<string, GuideProfile> = {
   '桂花里 320': { housingType: '长租公寓', area: '北京朝阳' },
 };
 
+// The demo is a separate database. Every note here is fictional and tied to a known demo house.
+const sampleLiving:Record<string,NonNullable<House['livingExperience']>> = {
+  '南苑 502': {revision:1,commuteMinutes:50,privateBathroom:true,observations:[
+    {id:'south-bedroom',room:'卧室',dimension:'quiet',period:'night',source:'observed',effect:'negative',
+      observedAt:'2026-11-28T13:20:00.000Z',window:'closed',note:'卧室临主路，关窗后仍听见公交车驶过。',remedy:'fixed'},
+    {id:'south-sun',room:'卧室',dimension:'light',period:'noon',source:'observed',effect:'positive',
+      observedAt:'2026-11-28T04:15:00.000Z',note:'中午关灯后，书桌上能看清纸上的字。',conditions:'晴天'},
+  ]},
+  '新桥巷 201': {revision:1,commuteMinutes:25,observations:[
+    {id:'bridge-bedroom',room:'卧室',dimension:'quiet',period:'night',source:'observed',effect:'positive',
+      observedAt:'2026-11-29T13:20:00.000Z',window:'closed',note:'在床头关窗听了几分钟，这一晚没有明显车声。'},
+    {id:'bridge-parcel',room:'小区门口',dimension:'convenience',period:'evening',source:'reported',effect:'neutral',
+      observedAt:'2026-11-29T10:10:00.000Z',reportedBy:'中介',note:'中介说驿站晚上九点关门，还没走过去确认。'},
+  ]},
+  '桂花里 320': {revision:1,commuteMinutes:32,observations:[
+    {id:'gui320-day',room:'卧室',dimension:'quiet',period:'noon',source:'observed',effect:'positive',
+      observedAt:'2026-11-30T04:30:00.000Z',window:'closed',note:'午间关窗后比较安静，尚未在晚间来过。'},
+  ]},
+  '桂花里 302': {revision:1,commuteMinutes:48,observations:[
+    {id:'gui302-bed',room:'卧室',dimension:'quiet',period:'night',source:'observed',effect:'positive',
+      observedAt:'2026-11-30T13:25:00.000Z',window:'closed',note:'晚间关窗坐在床边，当时没有听到明显的街道车声。'},
+    {id:'gui302-privacy',room:'卧室',dimension:'privacy',period:'morning',source:'observed',effect:'negative',
+      observedAt:'2026-12-01T00:10:00.000Z',note:'窗帘拉到底还有一条光缝，房东同意自行加装遮光帘。',remedy:'self',improvementBudget:120},
+  ]},
+};
+
 function exampleHouseDetails(house: {id:string;name:string;createdAt:number}): Partial<House> {
   if (house.name === '新桥巷 201') {
     const finding = archive.findings.find(f => f.houseId === house.id && f.body.includes('换掉漏水的龙头'));
@@ -55,6 +81,12 @@ export async function prepareDemo() {
             await store.add(example as Parameters<typeof store.add>[0]);
           }
         }
+      }
+      for (const row of archive.houses) {
+        const living = sampleLiving[row.name];
+        if (!living) continue;
+        const saved = await tx.objectStore('houses').get(row.id);
+        if (saved && !saved.livingExperience) await tx.objectStore('houses').put({...saved,livingExperience:living});
       }
       await tx.done;
     } catch (error) {
