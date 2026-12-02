@@ -5,7 +5,7 @@ export const maxBackupBytes = 64 * 1024 * 1024;
 const maxAttachmentBytes = 40 * 1024 * 1024;
 const chunkSize = 24 * 1024; // Divisible by three, so base64 chunks concatenate without padding.
 export interface PackedFile { type: string; size: number; base64: string; crc32: string }
-type Kind = 'photo' | 'pdf' | 'docx';
+type Kind = 'photo' | 'photo-original' | 'pdf' | 'docx';
 
 const table = Uint32Array.from({ length: 256 }, (_, value) => {
   for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
@@ -50,6 +50,12 @@ function contentType(bytes: Uint8Array, kind: Kind) {
     if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
     if ([137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => bytes[i] === n)) return 'image/png';
     const header = String.fromCharCode(...bytes.subarray(0, 12));
+    if (kind === 'photo-original' && header.slice(4, 8) === 'ftyp') {
+      const brand = header.slice(8, 12);
+      if (['avif', 'avis'].includes(brand)) return 'image/avif';
+      if (['heic', 'heix', 'hevc', 'hevx'].includes(brand)) return 'image/heic';
+      if (['mif1', 'msf1'].includes(brand)) return 'image/heif';
+    }
     if (header.startsWith('RIFF') && header.endsWith('WEBP')) return 'image/webp';
   }
   throw new Error('附件的文件内容无法识别，请检查原文件。');
@@ -60,7 +66,8 @@ function verifyType(type: string, bytes: Uint8Array, kind: Kind) {
   if (type && type !== detected && type !== 'application/octet-stream' &&
       !(kind === 'docx' && ['application/zip', 'application/x-zip-compressed'].includes(type)) &&
       !(kind === 'pdf' && type === 'application/x-pdf') &&
-      !(detected === 'image/jpeg' && type === 'image/jpg')) throw new Error('附件类型与文件内容不符。');
+      !(detected === 'image/jpeg' && type === 'image/jpg') &&
+      !(kind === 'photo-original' && ['image/heif','image/heic'].includes(detected) && ['image/heic','image/heif'].includes(type))) throw new Error('附件类型与文件内容不符。');
   return detected;
 }
 
@@ -106,4 +113,13 @@ export function originalKind(source: 'paste' | 'docx' | 'pdf' | 'image'): Kind {
 export async function checkImageFile(file: File) {
   try { verifyType(file.type, new Uint8Array(await file.slice(0, 12).arrayBuffer()), 'photo'); }
   catch { throw new Error('请选择 JPG、PNG 或 WebP 合同图片。'); }
+}
+
+export async function inspectOriginalImage(file: Blob) {
+  checkSize(file.size);
+  try {
+    return verifyType(file.type, new Uint8Array(await file.slice(0, 12).arrayBuffer()), 'photo-original');
+  } catch {
+    throw new Error('保留原文件支持 JPG、PNG、WebP、HEIC、HEIF 和 AVIF。也可以仅保存预览。');
+  }
 }

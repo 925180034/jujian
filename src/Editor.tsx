@@ -3,7 +3,8 @@ import type { FormEvent, ReactNode } from 'react';
 import iconUrl from '../design-systems/jujian/assets/icons/living.svg?url&no-inline';
 import type { Check, Finding, NoteKind } from './model';
 import { loadView, saveFinding } from './store';
-import { preparePhoto } from './photo';
+import { preparePhoto, retainOriginal } from './photo';
+import {photoDownloadName, type PhotoOriginal} from './core/photo-original';
 import { clearDraft, draftScope, newId, readDrafts, writeDraft, type Draft, type Snapshot } from './drafts';
 export { newId } from './drafts';
 
@@ -74,6 +75,29 @@ export function LocalPhoto({ blob, alt }: { blob: Blob; alt: string }) {
   return url ? <img className="local-photo" src={url} alt={alt}/> : null;
 }
 
+export function SavedPhoto({blob, alt, original}: {blob: Blob; alt: string; original?: PhotoOriginal}) {
+  const [expanded, setExpanded] = useState(false);
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    if (!expanded || !original) { setUrl(''); return; }
+    const objectUrl = URL.createObjectURL(original.file);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [expanded, original?.file]);
+  return <div><LocalPhoto blob={blob} alt={alt}/>
+    {original ? <details onToggle={e => setExpanded(e.currentTarget.open)}>
+      <summary>原文件与来源</summary>
+      <p>{original.name} · {(original.file.size / 1024).toLocaleString('zh-CN', {maximumFractionDigits:1})} KiB</p>
+      <p>原件导入时间　{new Date(original.importedAt).toLocaleString('zh-CN')}<br/>
+        {original.lastModified !== undefined && <>文件修改时间（设备提供）　{new Date(original.lastModified).toLocaleString('zh-CN')}</>}</p>
+      {url && <><a href={url} download={photoDownloadName(original.name, original.file.type)}>下载原文件</a>
+        <details><summary>查看原图</summary><img className="local-photo" src={url} alt={alt + '原图'}/></details></>}
+    </details> : <small className="muted">压缩预览 · 未保留原文件</small>}
+  </div>;
+}
+
+export const originalHint = '所选文件原样保存在本机，可能含位置等元数据。单份上限 40 MiB。';
+
 export function hasRecordDraft(check: Check, known: Finding[], finding?: Finding) {
   const saved = readDrafts(draftScope(check, finding), known, finding);
   return !!saved.own || saved.others.length > 0;
@@ -99,6 +123,9 @@ export function RecordEditor({ check, houseName, finding, knownFindings = [], vi
   });
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [basePhoto, setBasePhoto] = useState(finding?.photo);
+  const [baseOriginal, setBaseOriginal] = useState(finding?.photoOriginal);
+  const [selectedFile, setSelectedFile] = useState<{file: File; importedAt: number}>();
+  const [keepOriginal, setKeepOriginal] = useState(false);
   const [replacement, setReplacement] = useState<Blob>();
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
@@ -165,6 +192,8 @@ export function RecordEditor({ check, houseName, finding, knownFindings = [], vi
     try {
       const compressed = await preparePhoto(file);
       setReplacement(compressed);
+      setSelectedFile({file, importedAt: Date.now()});
+      setKeepOriginal(false);
       update({ photoChange: 'replace' });
     } catch (cause) {
       setPhotoError(cause instanceof Error ? cause.message : '照片读取失败，请重新选择。');
@@ -184,9 +213,14 @@ export function RecordEditor({ check, houseName, finding, knownFindings = [], vi
     setBusy(true);
     setError('');
     try {
+      let photoOriginal = draft.photoChange === 'keep' ? baseOriginal : undefined;
+      if (draft.photoChange === 'replace' && selectedFile && keepOriginal) {
+        try { photoOriginal = await retainOriginal(selectedFile.file, selectedFile.importedAt); }
+        catch (cause) { setPhotoError(cause instanceof Error ? cause.message : '原文件读取失败。'); return; }
+      }
       await saveFinding({
         id: draft.id, houseId: check.houseId, visitId: check.visitId, checkId: check.id,
-        kind: draft.kind, body: draft.body.trim(), speaker: draft.kind === '对方承诺' ? draft.speaker.trim() : '', photo,
+        kind: draft.kind, body: draft.body.trim(), speaker: draft.kind === '对方承诺' ? draft.speaker.trim() : '', photo, photoOriginal,
       }, draft.revision);
       finishDraft();
       onSaved();
@@ -244,7 +278,11 @@ export function RecordEditor({ check, houseName, finding, knownFindings = [], vi
       </label>}
       <div className="field attachment-field">
         <span>现场照片（选填）</span>
-        {photo && <LocalPhoto blob={photo} alt="本条记录的现场照片"/>}
+        {photo && (draft.photoChange === 'keep' ? <SavedPhoto blob={photo} alt="本条记录的现场照片" original={baseOriginal}/> :
+          <LocalPhoto blob={photo} alt="本条记录的现场照片"/>)}
+        {selectedFile && draft.photoChange === 'replace' && <><label><input type="checkbox" checked={keepOriginal} disabled={busy || photoBusy}
+          onChange={e => { setKeepOriginal(e.target.checked); setPhotoError(''); }}/> 保留照片原文件</label>
+          <small>{originalHint}</small></>}
         <input type="file" ref={fileInput} hidden accept="image/*" aria-label="选择现场照片" onChange={event => {
           void choosePhoto(event.currentTarget.files?.[0]);
           event.currentTarget.value = '';
@@ -253,7 +291,7 @@ export function RecordEditor({ check, houseName, finding, knownFindings = [], vi
           <button type="button" className="secondary-button" disabled={busy || photoBusy} onClick={() => fileInput.current?.click()}>
             <Icon name="photo"/>{photoBusy ? '正在处理照片…' : photo ? '更换照片' : '添加照片'}</button>
           {(photo || missingPhoto) && <button type="button" className="text-button" disabled={busy || photoBusy}
-            onClick={() => { setReplacement(undefined); setPhotoError(''); update({ photoChange: 'remove' }); }}>移除照片</button>}
+            onClick={() => { setReplacement(undefined); setSelectedFile(undefined); setKeepOriginal(false); setPhotoError(''); update({ photoChange: 'remove' }); }}>移除照片</button>}
         </div>
         {missingPhoto && <small>文字草稿已恢复。请重新选择之前的照片，或移除照片后保存。</small>}
         {photoError && <p role="alert" className="error-message">{photoError}</p>}
@@ -263,10 +301,11 @@ export function RecordEditor({ check, houseName, finding, knownFindings = [], vi
       {conflict && !visitClosed && <div className="conflict-message" role="alert">
         <strong>另一页面已修改这条记录</strong><p>你的输入仍在上方。已保存的版本如下。</p>
         <blockquote>{conflict.kind}{conflict.speaker && ' · ' + conflict.speaker}<br/>{conflict.body}</blockquote>
-        {conflict.photo && <LocalPhoto blob={conflict.photo} alt="已保存版本的现场照片"/>}
+        {conflict.photo && <SavedPhoto blob={conflict.photo} original={conflict.photoOriginal} alt="已保存版本的现场照片"/>}
         <button type="button" className="secondary-button" onClick={() => {
           update({ revision: conflict.revision });
           setBasePhoto(conflict.photo);
+          setBaseOriginal(conflict.photoOriginal);
           setConflict(undefined);
           setNeedsRetry(false);
           input.current?.focus();

@@ -37,7 +37,9 @@ export type Transaction<M extends Mode> = IDBPTransaction<ViewingDatabase, typeo
 export type Write = Transaction<'readwrite'>;
 
 export function openViewingDatabase() {
-  return openDB<ViewingDatabase>(databaseName, 7, {
+  // Older clients replace whole findings without preserving retained originals.
+  // Opening v8 fences their writes without rewriting any existing records.
+  return openDB<ViewingDatabase>(databaseName, 8, {
     async upgrade(db, oldVersion, _newVersion, tx) {
       if (oldVersion < 7) db.createObjectStore('tenancyEvidence', { keyPath: 'id' }).createIndex('byHouse', 'houseId');
       if (oldVersion < 1) {

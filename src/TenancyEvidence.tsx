@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { LocalPhoto, newId } from './Editor';
+import { SavedPhoto, newId, originalHint } from './Editor';
 import { listEvidence, saveEvidence } from './platform/tenancy-evidence';
 import { changesAtPlace, evidenceSummary, type HandoverPhase, type TenancyEvidence as Entry } from './core/tenancy-evidence';
-import { preparePhoto } from './photo';
+import { preparePhoto, retainOriginal } from './photo';
 import type { ContractVersion } from './contract-model';
 import { segmentLabel } from './contract-scope';
 
@@ -14,6 +14,7 @@ export function TenancyEvidence({houseId, phase, locked, version}: {
 }) {
   const [rows, setRows] = useState<Entry[]>([]);
   const [feedback, setFeedback] = useState('');
+  const [hasFile, setHasFile] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const listId = useId();
@@ -32,7 +33,7 @@ export function TenancyEvidence({houseId, phase, locked, version}: {
         const events = rows.filter(row => row.place === place && row.phase === key).sort((a,b) => a.at-b.at);
         return <div key={key}><strong>{timing[key]}</strong>{events.length ? events.map(e => <div key={e.id}>
           <time dateTime={new Date(e.at).toISOString()}>{new Date(e.at).toLocaleString('zh-CN')}</time>
-          <p>{evidenceSummary(e)}</p>{e.photo && <LocalPhoto blob={e.photo} alt={place + ' · ' + timing[key]}/>}
+          <p>{evidenceSummary(e)}</p>{e.photo && <SavedPhoto blob={e.photo} original={e.photoOriginal} alt={place + ' · ' + timing[key]}/>}
         </div>) : <p className="muted">尚未记录</p>}</div>;
       })}
     </div>{changesAtPlace(rows,place) && <p>按两次最近填写的数值计算 · {changesAtPlace(rows,place)}</p>}</div>)}
@@ -48,10 +49,14 @@ export function TenancyEvidence({houseId, phase, locked, version}: {
       try {
         for (const [key] of meters) if (data.get(key)) row[key] = Number(data.get(key));
         const photo = data.get('photo');
-        if (photo instanceof File && photo.size) row.photo = await preparePhoto(photo);
+        if (photo instanceof File && photo.size) {
+          row.photo = await preparePhoto(photo);
+          if (data.has('keepOriginal')) row.photoOriginal = await retainOriginal(photo, row.at);
+        }
         await saveEvidence(row);
         setRows(current => [...current.filter(item => item.id !== row.id), row]);
         form.reset();
+        setHasFile(false);
         setFeedback('已保存' + timing[phase] + '留档。');
       } catch (error) { setFeedback(error instanceof Error ? error.message : '保存失败，请重试。'); }
       finally { lock.current = false; setBusy(false); }
@@ -60,7 +65,8 @@ export function TenancyEvidence({houseId, phase, locked, version}: {
         <label className="field">位置或项目<input name="place" list={listId} maxLength={80} required placeholder="例如卧室北墙、水电表、押金"/></label>
         <datalist id={listId}>{places.map(place => <option key={place} value={place}/>)}</datalist>
         <label className="field">现场情况或扣款说明<textarea name="note" maxLength={2000}/></label>
-        <label className="field">现场照片<input name="photo" type="file" accept="image/*"/></label>
+        <label className="field">现场照片<input name="photo" type="file" accept="image/*" onChange={e=>setHasFile(!!e.target.files?.length)}/></label>
+        {hasFile && <><label><input type="checkbox" name="keepOriginal"/> 保留照片原文件</label><small>{originalHint}</small></>}
         {meters.map(([key,label]) => <label className="field" key={key}>{key === 'deposit' ? (phase === 'movein' ? '实付' : '实退') + label : label}
           <input type="number" name={key} inputMode="decimal" min="0" max="99999999" step="any"/></label>)}
         <button className="secondary-button">保存{timing[phase]}留档</button>

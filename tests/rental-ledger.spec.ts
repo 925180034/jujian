@@ -1,0 +1,75 @@
+import { expect, test } from '@playwright/test';
+
+test('报价截图本机校对后逐笔保存，退租时争议扣款保留到协商确认', async ({page}) => {
+  test.setTimeout(90_000);
+  const button = (name:string) => page.getByRole('button',{name,exact:true});
+  await page.goto('/');
+  await button('开始看房').click();
+  await page.getByLabel('房源简称').fill('霞浦账目');
+  await button('建立档案').click();
+  await button('房屋档案').click();
+  await page.getByText('更多操作',{exact:true}).click();
+  await button('报价与实付对照').click();
+  await page.getByText('添加报价或实付费用',{exact:true}).click();
+  await page.getByText('从房源截图或文字提取报价',{exact:true}).click();
+  await page.getByLabel('房源截图',{exact:true}).setInputFiles('tests/fixtures/contracts/printed-rent.jpg');
+  await button('在本机识别房源截图').click();
+  await expect(button('核对并填入')).toBeVisible({timeout:60_000});
+  await expect(page.getByLabel('报价金额（未知留空）')).toHaveValue('');
+  await button('核对并填入').click();
+  await expect(page.getByLabel('报价金额（未知留空）')).toHaveValue('2500');
+  await expect(page.getByLabel('来源或凭证线索')).toHaveValue(/printed-rent/);
+  await button('确认并保存这笔报价或实付').click();
+  await expect(page.getByRole('heading',{name:'租金 · 未说明'})).toBeVisible();
+  await button('押金结算').click();
+  await page.getByText('添加押金收支、扣款或处理结果',{exact:true}).click();
+  await page.getByLabel('实付押金金额（元）').fill('2500');
+  await page.getByLabel('来源或凭证线索').fill('11 月转账尾号 0098');
+  await button('保存这笔押金记录').click();
+  await expect(page.locator('.ledger-total')).toContainText('2,500 元');
+  await page.getByLabel('押金事项').selectOption('deduction');
+  await page.getByLabel('对方提出扣款金额（元）').fill('120.05');
+  await page.getByLabel('来源或凭证线索').fill('退租清洁费');
+  await button('保存这笔押金记录').click();
+  await expect(page.locator('.ledger-breakdown div').filter({hasText:'待协商扣款'})).toContainText('120.05 元');
+  await page.getByLabel('押金事项').selectOption('decision');
+  await page.getByLabel('核对结果').selectOption('disputed');
+  await page.getByLabel('来源或凭证线索').fill('尚未提供清洁费发票');
+  await button('保存这笔押金记录').click();
+  await expect(page.locator('.ledger-breakdown div').filter({hasText:'有争议扣款'})).toContainText('120.05 元');
+  await expect(page.locator('.ledger-total')).toContainText('2,500 元');
+  await page.getByLabel('核对结果').selectOption('agreed');
+  await page.getByLabel('来源或凭证线索').fill('双方微信确认这笔扣款');
+  await button('保存这笔押金记录').click();
+  await expect(page.locator('.ledger-total')).toContainText('2,379.95 元');
+});
+
+test('入住时记录过的同金额押金由租客核对后逐笔入账，一份来源只能引用一次', async ({page}) => {
+  const button = (name:string) => page.getByRole('button',{name,exact:true});
+  await page.goto('/');
+  await button('开始看房').click();
+  await page.getByLabel('房源简称').fill('有旧交接资料的房');
+  await button('建立档案').click();
+  await button('房屋档案').click();
+  await button('租房步骤').click();
+  await page.getByRole('button',{name:/^切换租房阶段/}).click();
+  await button('刚刚入住').click();
+  await button('打开交接清单').click();
+  await page.getByText('添加入住留档',{exact:true}).click();
+  for (const place of ['进门支付','收到钥匙']) {
+    await page.getByLabel('位置或项目').fill(place);
+    await page.getByLabel('实付押金金额（元）').fill('2500');
+    await button('保存入住留档').click();
+    await expect(page.getByRole('heading',{name:place})).toBeVisible();
+  }
+  await button('关闭').click();
+  await button('押金结算').click();
+  await expect(page.locator('.ledger-total')).toContainText('待补实付记录');
+  await expect(page.getByText('另有同金额记录，请核对是否是同一笔钱。',{exact:true})).toHaveCount(2);
+  const ref = page.locator('li').filter({hasText:'进门支付'});
+  await ref.getByRole('button',{name:'确认是独立款项并入账'}).click();
+  await expect(page.locator('.ledger-total')).toContainText('2,500 元');
+  await page.getByText('交接记录中的押金（1 待核对）',{exact:true}).click();
+  await expect(ref.getByText('此交接记录已入账')).toBeVisible();
+  await expect(button('确认是独立款项并入账')).toHaveCount(1);
+});

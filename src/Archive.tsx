@@ -1,3 +1,5 @@
+import { riskBookSummary } from './core/risk-book';
+import type { HousePage } from './ViewingScreens';
 import { useEffect, useState } from 'react';
 import { Icon } from './Editor';
 import { stageOf, stageLabels } from './rental-journey';
@@ -8,11 +10,11 @@ import { readDecisionFacts } from './decision-store';
 import type { DecisionFacts } from './decision-model';
 import type { House, ViewState } from './model';
 
-type Tool = 'contracts' | 'journey' | 'space';
+
 type Panel = { type: 'transfer'; house?: House } | { type: 'cost' | 'profile'; house: House } | { type: 'compare' };
-export function Archive({data, onVisit, onStart, onOpen, onDelete, onRefresh, onRestored, initialCompare}: {
-  data: ViewState; onVisit: (id:string)=>void; onStart: ()=>void; onOpen: (page:Tool,id:string)=>void;
-  onDelete: (h:House)=>void; onRefresh: ()=>Promise<void>; onRestored: (id:string,status:'restored'|'existing')=>Promise<void>;
+export function Archive({data, onVisit, onStart, onOpen, onDelete, onRefresh, onRestored, onReport, initialCompare}: {
+  data: ViewState; onVisit: (id:string)=>void; onStart: ()=>void; onOpen: (page:HousePage,id:string)=>void;
+  onReport: (h:House)=>void; onDelete: (h:House)=>void; onRefresh: ()=>Promise<void>; onRestored: (id:string,status:'restored'|'existing')=>Promise<void>;
   initialCompare?: boolean;
 }) {
   const [panel,setPanel] = useState<Panel | undefined>(initialCompare ? { type: 'compare' } : undefined);
@@ -35,7 +37,7 @@ export function Archive({data, onVisit, onStart, onOpen, onDelete, onRefresh, on
     {data.houses.length ? stageLabels.map(stage => {
       const houses = data.houses.filter(h => stageOf(h) === stage);
       if (!houses.length) return null;
-      const rows = <div className="archive-list">{houses.map(house => { const f=facts[house.id];
+      const rows = <div className="archive-list">{houses.map(house => { const f=facts[house.id]; const risk = riskBookSummary(house.riskBook);
         return <div className="archive-entry" role="group" aria-label={house.name} key={house.id}><button className="archive-row" onClick={() => onVisit(house.id)}>
           <span className="row-icon"><Icon name="home"/></span><span className="row-copy"><strong>{house.name}</strong>
             {house.guideProfile && <small>{[house.guideProfile.housingType, house.guideProfile.area].filter(Boolean).join(' · ')}</small>}
@@ -43,12 +45,18 @@ export function Archive({data, onVisit, onStart, onOpen, onDelete, onRefresh, on
             <small>{house.revisitAt && '预约 ' + house.revisitAt.replace('T',' ') + ' · '}{costLabel(house.decisionCosts)}
             {house.decisionCosts?.prepaidMonths !== undefined && ' · ' + signingLabel(house.decisionCosts)}
             {f && ' · 待书面落实 ' + f.unwritten + ' 项'}{f && f.priority > 0 && ' · 重点待核实 ' + f.priority + ' 项'}
+            {risk.open > 0 && ' · 避坑待跟进 ' + risk.open + ' 项'}{risk.critical > 0 && '（含红线）'}
             {f && f.defects.length > 0 && ' · 硬伤 ' + f.defects.length + ' 项'}</small></span><Icon name="next" className="row-arrow"/></button>
           <div className="archive-actions"><button className="text-button" onClick={() => onOpen('journey',house.id)}>租房步骤</button>
           <button className="text-button" onClick={() => onOpen('contracts',house.id)}>核对合同</button>
           <button className="text-button" onClick={() => onOpen('space',house.id)}>空间布置</button>
           <button className="text-button" onClick={() => setPanel({type:'cost',house})}>填写房屋费用</button>
+          <button className="text-button" onClick={() => onOpen(risk.open ? 'riskFollow' : 'payment', house.id)}>{risk.open ? '跟进避坑事项' : '付款前核对'}</button>
           <details className="archive-more"><summary>更多操作</summary><div>
+            <button className="text-button" onClick={() => onOpen('risks',house.id)}>分阶段避坑清单</button>
+            <button className="text-button" onClick={() => onOpen('ledger',house.id)}>报价与实付对照</button>
+            <button className="text-button" onClick={() => onOpen('deposit',house.id)}>押金结算</button>
+            {stage === '即将退租' && <button className="text-button" onClick={() => onReport(house)}>退租材料目录</button>}
             <button className="text-button" onClick={() => setPanel({type:'profile',house})}>编辑房型与区域</button>
             <button className="text-button" onClick={() => setPanel({type:'transfer',house})}>备份与导出</button>
             <button className="text-button delete-link" onClick={() => onDelete(house)}>删除此房</button></div></details></div></div>;

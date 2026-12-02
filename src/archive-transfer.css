@@ -9,3 +9,7 @@
 .transfer-sections .transfer-child { padding-left: var(--space-6); color: var(--fg-2); font-size: var(--text-sm); }
 .archive-transfer input[type="file"] { max-width: 100%; font: inherit; }
 .archive-transfer a { color: var(--accent); text-decoration: underline; }
+
+.moveout-materials dl { margin: 0; }
+.moveout-materials dl > div { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.moveout-materials dd { margin: var(--space-1) 0 0; color: var(--fg-2); }

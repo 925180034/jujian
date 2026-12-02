@@ -1,0 +1,36 @@
+import {test, expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+
+test('手机现场与交接留档可选择保留原文件，刷新后可按原名下载相同字节', async({page},info) => {
+  const sample = 'design-systems/jujian/assets/media/flat-original.jpg';
+  const bytes = await readFile(sample);
+  const button = (name: string) => page.getByRole('button',{name,exact:true});
+  await page.goto('/');
+  await button('开始看房').click();await page.getByLabel('房源简称').fill('北墙');await button('建立档案').click();
+  await button('添加记录').click();await page.getByLabel('记录内容').fill('原有划痕');
+  const editor=page.getByRole('dialog');
+  await editor.getByLabel('选择现场照片').setInputFiles(sample);
+  await expect(editor.getByLabel('保留照片原文件')).not.toBeChecked();
+  await editor.getByLabel('保留照片原文件').check();
+  await button('保存记录').click();
+  await expect(editor).toHaveCount(0);
+  await page.reload();
+  const card=page.locator('.finding-card').filter({hasText:'原有划痕'});
+  await card.getByText('原文件与来源', {exact:true}).click();
+  const downloading=page.waitForEvent('download');
+  await card.getByRole('link',{name:'下载原文件'}).click();
+  const download=await downloading;
+  expect(download.suggestedFilename()).toBe('flat-original.jpg');
+  const output=info.outputPath('roundtrip.jpg');await download.saveAs(output);
+  expect(await readFile(output)).toEqual(bytes);
+  await button('房屋档案').click();await button('租房步骤').click();
+  await page.getByRole('button',{name:/^切换租房阶段/}).click();await button('刚刚入住').click();await button('打开交接清单').click();
+  await page.getByText('添加入住留档',{exact:true}).click();
+  await page.getByLabel('位置或项目').fill('北墙');
+  await page.getByLabel('现场照片',{exact:true}).setInputFiles(sample);
+  await page.getByLabel('保留照片原文件').check();
+  await button('保存入住留档').click();
+  await page.getByText('原文件与来源',{exact:true}).click();
+  await expect(page.getByRole('link',{name:'下载原文件'})).toBeVisible();
+  await expect(page.getByText(/文件修改时间（设备提供）/)).toBeVisible();
+});

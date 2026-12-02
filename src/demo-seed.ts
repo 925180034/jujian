@@ -1,3 +1,5 @@
+import type { House } from './model';
+import { catalogVersion } from './core/risk-catalog-sources';
 import { openViewingDatabase } from './store';
 import type { DecisionCosts } from './decision-model';
 import type { GuideProfile } from './playbook';
@@ -18,6 +20,22 @@ const exampleProfiles: Record<string, GuideProfile> = {
   '桂花里 320': { housingType: '长租公寓', area: '北京朝阳' },
 };
 
+function exampleHouseDetails(house: {id:string;name:string;createdAt:number}): Partial<House> {
+  if (house.name === '新桥巷 201') {
+    const finding = archive.findings.find(f => f.houseId === house.id && f.body.includes('换掉漏水的龙头'));
+    if (finding) return { riskBook: {tags:[],events:[{id:'example-tap', ruleId:'SIGN-15', stage:'VIEW', status:'待核实',
+      fact:'厨房龙头漏水，交钥匙时需要试水验收。', material:'现场承诺', nextStage:'MOVE', at:finding.createdAt, catalogVersion,
+      proof:{kind:'finding',id:finding.id,revision:finding.revision,label:finding.body}}]} };
+  }
+  const costs = exampleCosts[house.name];
+  if (!costs) return {};
+  const base = {kind:'quote' as const, field:'rent' as const, unit:'元/月' as const, on:'2026-12-01', enteredAt:house.createdAt};
+  return { decisionCosts:costs, guideProfile:exampleProfiles[house.name], rentalLedger:{events:[
+    {...base,id:'example-ad-rent',stage:'advert',amount:house.name === '桂花里 320' ? 2100 : costs.rent!,period:'首月',source:'虚构广告中的首月报价'},
+    {...base,id:'example-site-rent',stage:'onsite',amount:costs.rent!,period:'第2个月起',source:'虚构现场报价，常规月租'},
+  ]} };
+}
+
 // Captured from the five scripted trials with synthetic houses and contract excerpts.
 export async function prepareDemo() {
   if (!isDemo) throw new Error('模拟资料只可写入演示档案。');
@@ -33,8 +51,7 @@ export async function prepareDemo() {
           const store = tx.objectStore(table);
           for (const row of archive[table]) {
             // The checked-in JSON snapshot uses these stores' persisted enum strings.
-            const costs = table === 'houses' && 'name' in row ? exampleCosts[row.name] : undefined;
-            const example = costs && 'name' in row ? { ...row, decisionCosts: costs, guideProfile: exampleProfiles[row.name] } : row;
+            const example = table === 'houses' && 'name' in row ? { ...row, ...exampleHouseDetails(row) } : row;
             await store.add(example as Parameters<typeof store.add>[0]);
           }
         }

@@ -49,3 +49,5 @@
   .journey-amounts { grid-template-columns: 1fr }
   .journey-amounts label { grid-template-columns: minmax(0,1fr) minmax(85px,.8fr); align-items: center }
 }
+
+.journey-related { display:flex; flex-wrap:wrap; gap: .25rem 1rem; margin-top:.5rem; }

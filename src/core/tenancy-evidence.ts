@@ -1,6 +1,8 @@
+import type {PhotoAttachments} from './photo-original.ts';
+
 export type HandoverPhase = 'movein' | 'leaving';
 
-export interface TenancyEvidence<Attachment = Blob> {
+export interface TenancyEvidence<Attachment = Blob> extends PhotoAttachments<Attachment> {
   id: string;
   houseId: string;
   phase: HandoverPhase;
@@ -10,7 +12,6 @@ export interface TenancyEvidence<Attachment = Blob> {
   water?: number;
   power?: number;
   deposit?: number;
-  photo?: Attachment;
 }
 
 export function validEvidence(row: TenancyEvidence<unknown>) {

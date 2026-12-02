@@ -1,3 +1,4 @@
+import {sameOriginal, validateOriginal} from './platform/photo-original.ts';
 import {sameBlob} from './platform/blob.ts';
 import { validateContract } from './contract-input.ts';
 import { segmentLabel } from './contract-scope.ts';
@@ -11,7 +12,7 @@ import { handoverSource, isHandoverPromise } from './handover.ts';
 import { newId } from './drafts.ts';
 import {
   contractBlockReason, isLocalAppointment, isOccupancyPhase, isRentalTask, normalizeHouse,
-  pendingContractCount, phaseLabels, phaseOf, phaseStages, stageOf, type HouseStage, type RentalPhase,
+  pendingReview, phaseLabels, phaseOf, phaseStages, stageOf, type HouseStage, type PendingReview, type RentalPhase,
 } from './rental-journey.ts';
 import {
   attentionLevels, comparisons, contractCategories, evidenceKinds,
@@ -164,6 +165,7 @@ async function readDeletionScope<M extends Mode>(tx: Transaction<M>, houseId: st
     contractItems.map(i => [i.id, i.revision, i.replies?.length ?? 0]), todos.map(t => [t.id, t.revision]),
     analyses.map(a => [a.versionId, a.requestId, a.attemptId, a.status, a.updatedAt, a.accepted.length]),
     house.rentalTasks, house.handoverReceipts, house.rentalBudget, house.decisionCosts, house.guideProfile,
+    house.riskBook, house.rentalLedger, house.phaseAcknowledgements,
     keys.tenancyEvidence, house.roomLayouts, house.lastRoomLayout, house.measuredRooms,
   ]);
   const summary: HouseDeletionSummary = {
@@ -172,7 +174,7 @@ async function readDeletionScope<M extends Mode>(tx: Transaction<M>, houseId: st
     segments: contracts.reduce((total, version) => total + version.segments.length, 0),
     analyses: analyses.length, contractItems: contractItems.length, todos: todos.length,
     rentalPlans: isOccupancyPhase(phaseOf(house)) || stageOf(house) === '租房准备' || house.revisitAt ||
-      house.rentalBudget || house.handoverReceipts?.length || house.decisionCosts || house.guideProfile || Object.keys(house.rentalTasks ?? {}).length ? 1 : 0,
+      house.riskBook || house.rentalLedger || house.phaseAcknowledgements?.length || house.rentalBudget || house.handoverReceipts?.length || house.decisionCosts || house.guideProfile || Object.keys(house.rentalTasks ?? {}).length ? 1 : 0,
     layouts: Object.keys(house.roomLayouts ?? {}).length + (house.measuredRooms?.length ?? 0),
   };
   return { summary, keys };
@@ -268,7 +270,7 @@ function updateRentalPlan(houseId: string, change: (house: House) => Partial<Hou
   });
 }
 
-export function setRentalPhase(houseId: string, next: RentalPhase, expected: RentalPhase | HouseStage) {
+export function setRentalPhase(houseId: string, next: RentalPhase, expected: RentalPhase | HouseStage, acknowledged?: PendingReview) {
   return transact('readwrite', async tx => {
     const houses = tx.objectStore('houses');
     const house = await houses.get(houseId);
@@ -279,19 +281,25 @@ export function setRentalPhase(houseId: string, next: RentalPhase, expected: Ren
     if (phaseOf(house) === next) return;
     const expectedStage = Object.hasOwn(phaseStages, expected) ? phaseStages[expected as RentalPhase] : expected;
     if (current !== expectedStage) throw conflictError();
+    let acknowledgement;
     if (isOccupancyPhase(next)) {
       const latest = await latestContract(tx, houseId);
       if (latest) {
         const items = await tx.objectStore('contractItems').index('byVersion').getAll([houseId, latest.primaryKey]);
-        const count = pendingContractCount(items, latest.primaryKey);
-        if (count) throw new Error(contractBlockReason(count));
+        const review = pendingReview(items, latest.primaryKey);
+        if (review) {
+          if (JSON.stringify(acknowledged) !== JSON.stringify(review)) throw new Error(contractBlockReason(review.questions.length));
+          acknowledgement = { at: Date.now(), phase: next, review };
+        }
       }
     }
     const visit = await tx.objectStore('visits').get(house.visitId);
     if (!visit || visit.houseId !== house.id) throw scopeError();
     const stage = next === 'viewing' && visit.endedAt !== undefined ? '待复看' : phaseStages[next];
     const { revisitAt, ...record } = normalizeHouse(house);
-    await houses.put({ ...record, stage });
+    await houses.put({ ...record, stage, ...(acknowledgement && {
+      phaseAcknowledgements: [...(record.phaseAcknowledgements ?? []), acknowledgement],
+    }) });
   });
 }
 
@@ -460,6 +468,7 @@ export async function saveFinding(input: FindingInput, expectedRevision: number)
   const body = input.body.trim();
   if (!body) throw new Error('请填写现场记录。');
   if (!input.id) throw scopeError();
+  await validateOriginal(input);
   const speaker = input.kind === '对方承诺' ? input.speaker.trim() : '';
   const retry = await transact('readwrite', async tx => {
     await requireOpenCheck(tx, input.houseId, input.visitId, input.checkId);
@@ -478,7 +487,7 @@ export async function saveFinding(input: FindingInput, expectedRevision: number)
   });
   // Blob reads are asynchronous and would let an IndexedDB transaction close.
   // A matching retry is read-only, so compare its immutable snapshot after completion.
-  if (retry && !await sameBlob(retry.photo, input.photo)) throw conflictError();
+  if (retry && (!await sameBlob(retry.photo, input.photo) || !await sameOriginal(retry.photoOriginal, input.photoOriginal))) throw conflictError();
 }
 
 /** Confirm a reviewed dictation as one atomic set of ordinary field notes. */

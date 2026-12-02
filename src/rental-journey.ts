@@ -44,11 +44,20 @@ export function isOccupancyPhase(phase: RentalPhase) {
 }
 
 export function pendingContractCount(items: ViewState['contractItems'], latestId?: string) {
-  return items.filter(item => item.versionId === latestId && !item.verified).length;
+  return items.filter(item => item.versionId === latestId && !item.verified && item.attention !== '信息提示').length;
 }
 
+export function pendingReview(items: ViewState['contractItems'], versionId?: string) {
+  if (!versionId) return undefined;
+  const questions = items.filter(item => item.versionId === versionId && !item.verified && item.attention !== '信息提示')
+    .map(({ id, revision, question }) => ({ id, revision, question }))
+    .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return questions.length ? { versionId, questions } : undefined;
+}
+export type PendingReview = NonNullable<ReturnType<typeof pendingReview>>;
+
 export function contractBlockReason(count: number) {
-  return `最新合同还有 ${count} 项待核实。请先到合同核对页记录依据。`;
+  return `最新合同还有 ${count} 项待核实。可先核对合同，也可登记实际租住阶段并保留待核实事项。`;
 }
 
 export function isLocalAppointment(value: string): boolean {

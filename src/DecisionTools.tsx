@@ -1,3 +1,4 @@
+import { riskBookSummary } from './core/risk-book';
 import { useEffect, useState } from 'react';
 import { Dialog } from './Editor';
 import { amountFields, leaseFields, leaseProjection, monthlyEstimate, penaltyUnits, rentSchedule, tariffs, utilityDifference,
@@ -160,9 +161,10 @@ export function Comparison({houses, facts, onClose, fromHome}: {houses: House[];
   const right = selected.find(h => h.id === rightId && h.id !== left?.id) ?? defaults.find(h => h.id !== left?.id) ?? selected.find(h => h.id !== left?.id);
   const pair = [left, right].filter((h): h is House => !!h);
   const candidates = complete.filter(h => ['看房中', '待复看'].includes(stageOf(h)) && facts[h.id]?.checked > 0 &&
-    !facts[h.id].defects.length && !facts[h.id].priority);
+    !facts[h.id].defects.length && !facts[h.id].priority && !riskBookSummary(h.riskBook).critical);
   const columns = pair.map(house => {
     const record = facts[house.id];
+    const risk = riskBookSummary(house.riskBook);
     const costs = house.decisionCosts;
     const projection = leaseProjection(costs);
     let priority = '摘要待加载';
@@ -181,11 +183,12 @@ export function Comparison({houses, facts, onClose, fromHome}: {houses: House[];
         billLabel(projection.signing), costs?.deposit === undefined ? '待补' : money(costs.deposit),
         costs?.prepaidMonths ? '首期 ' + costs.prepaidMonths + ' 个月' : '待补',
         costs?.termMonths ? costs.termMonths + ' 个月' : '待补', billLabel(projection.term),
-        costs?.exitClause || '待补实际条款', (costs?.exitMonth === undefined ? '' : '住 ' + costs.exitMonth + ' 个月 · ') + billLabel(projection.early)],
+        costs?.exitClause || '待补实际条款', (costs?.exitMonth === undefined ? '' : '住 ' + costs.exitMonth + ' 个月 · ') + billLabel(projection.early),
+        risk.open ? [risk.critical ? risk.critical + ' 项红线待跟进' : '', ...risk.titles].filter(Boolean).join(' · ') : house.riskBook?.events.length ? '暂无标记待跟进项' : '尚无核验记录'],
     };
   });
   const labels = ['租房进度', '月支出', '费用待补', '水费计价', '电费计价', '待书面落实', '重点待核实', '现场硬伤', '原话与待问',
-    '房型与区域', '签约当天现金', '其中可退押金', '首期支付', '合同租期', '住满租期支出', '提前解约依据', '提前搬离支出'];
+    '房型与区域', '签约当天现金', '其中可退押金', '首期支付', '合同租期', '住满租期支出', '提前解约依据', '提前搬离支出', '避坑核验'];
   return <Dialog title="房源对比" onClose={onClose}><div className="form-stack">
     {houses.some(h => stageOf(h) === '已放弃') && <label><input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)}/> 包含已放弃房源</label>}
     {complete.length >= 2 && <p><strong>费用已填齐的 {complete.length} 套中，月支出最低</strong><br/>{lowest.map(h => h.name).join('、')} · {costLabel(lowest[0].decisionCosts)}</p>}

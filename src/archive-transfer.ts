@@ -1,7 +1,9 @@
+import type {PhotoAttachments} from './core/photo-original.ts';
 import type { IDBPDatabase, IDBPTransaction } from 'idb';
 import { openViewingDatabase } from './store.ts';
 import { decodeFile, encodeFile, originalKind, maxBackupBytes, type PackedFile } from './archive-files.ts';
-import { equalValue, validateData, type ArchiveData } from './archive-schema.ts';
+import { equalValue } from './core/equal-value.ts';
+import { validateData, type ArchiveData } from './archive-schema.ts';
 import { normalizeHouse } from './rental-journey.ts';
 
 const tables = ['visits', 'checks', 'findings', 'contracts', 'contractItems', 'todos', 'analyses', 'tenancyEvidence'] as const;
@@ -48,15 +50,30 @@ export async function readHouseArchive(houseId: string) {
   } finally { db.close(); }
 }
 
+function photoBytes(row: PhotoAttachments) {
+  return (row.photo?.size ?? 0) + (row.photoOriginal?.file.size ?? 0);
+}
+
+async function packPhotos<T extends PhotoAttachments>({photo, photoOriginal, ...record}: T) {
+  return {...record, photo: photo && (await encodeFile(photo, 'photo')).packed,
+    photoOriginal: photoOriginal && {...photoOriginal, file: (await encodeFile(photoOriginal.file, 'photo-original')).packed}};
+}
+
+function unpackPhotos<T extends PhotoAttachments<PackedFile>>({photo, photoOriginal, ...record}: T) {
+  return {...record, photo: photo && decodeFile(photo, 'photo'),
+    photoOriginal: photoOriginal && {...photoOriginal, file: decodeFile(photoOriginal.file, 'photo-original')}};
+}
+
 async function pack(data: ArchiveData): Promise<ArchiveData<PackedFile>> {
-  const bytes = data.tenancyEvidence.reduce((n, row) => n + (row.photo?.size ?? 0), 0) + data.findings.reduce((n, f) => n + (f.photo?.size ?? 0), 0) + data.contracts.reduce((n, c) => n + (c.originalFile?.size ?? 0), 0);
+  const bytes = [...data.tenancyEvidence, ...data.findings].reduce((n, row) => n + photoBytes(row), 0) +
+    data.contracts.reduce((n, c) => n + (c.originalFile?.size ?? 0), 0);
   if (bytes * 4 / 3 > maxBackupBytes) throw new Error(sizeMessage);
   const findings = [];
-  for (const { photo, ...record } of data.findings) findings.push({ ...record, photo: photo && (await encodeFile(photo, 'photo')).packed });
+  for (const row of data.findings) findings.push(await packPhotos(row));
   const contracts = [];
   for (const { originalFile, ...record } of data.contracts) contracts.push({ ...record, originalFile: originalFile && (await encodeFile(originalFile, originalKind(record.source))).packed });
   const tenancyEvidence = [];
-  for (const {photo, ...row} of data.tenancyEvidence) tenancyEvidence.push({...row, photo: photo && (await encodeFile(photo, 'photo')).packed});
+  for (const row of data.tenancyEvidence) tenancyEvidence.push(await packPhotos(row));
   return { ...data, findings, contracts, tenancyEvidence };
 }
 
@@ -102,8 +119,8 @@ export async function importHouseBackup(file: Blob): Promise<{ houseId: string; 
   const houseId = incoming.house.id;
   // All parsing and file reads happen before opening the write transaction.
   const data: ArchiveData = { ...incoming,
-    tenancyEvidence: incoming.tenancyEvidence.map(({photo, ...row}) => ({...row, photo: photo && decodeFile(photo, 'photo')})),
-    findings: incoming.findings.map(({ photo, ...record }) => ({ ...record, photo: photo && decodeFile(photo, 'photo') })),
+    tenancyEvidence: incoming.tenancyEvidence.map(row => unpackPhotos(row)),
+    findings: incoming.findings.map(row => unpackPhotos(row)),
     contracts: incoming.contracts.map(({ originalFile, ...record }) => ({ ...record, originalFile: originalFile && decodeFile(originalFile, originalKind(record.source)) })),
   };
   const db = await openViewingDatabase();

@@ -1,9 +1,12 @@
+import type { RiskBook } from './core/risk-book.ts';
+import type { RentalLedger } from './core/rental-ledger.ts';
+import type {PhotoAttachments} from './core/photo-original.ts';
 import { playbook, type GuideProfile } from './playbook.ts';
 import type { DecisionCosts } from './decision-model.ts';
 import type { MeasuredRoom } from './core/measured-room.ts';
 import type { SavedAnalysis } from './analysis-model.ts';
 import type { ContractItem, ContractReply, ContractVersion } from './contract-model.ts';
-import type { HouseStage, RentalPhase } from './rental-journey.ts';
+import type { HouseStage, PendingReview, RentalPhase } from './rental-journey.ts';
 export type { HouseStage } from './rental-journey.ts';
 
 export const checklist = playbook.map(({ title, hint }) => [title, hint] as const);
@@ -43,11 +46,14 @@ export interface House {
   /** Legacy v5 field. New writes use stage. */
   rentalPhase?: RentalPhase;
   revisitAt?: string;
+  phaseAcknowledgements?: { at: number; phase: RentalPhase; review: PendingReview }[];
   rentalTasks?: Record<string, boolean>;
   handoverReceipts?: HandoverReceipt[];
   rentalBudget?: RentalBudget;
   decisionCosts?: DecisionCosts;
   guideProfile?: GuideProfile;
+  riskBook?: RiskBook;
+  rentalLedger?: RentalLedger;
   measuredRooms?: MeasuredRoom[];
   roomLayouts?: Partial<Record<LayoutScheme, RoomLayout>>;
   lastRoomLayout?: LayoutScheme;
@@ -63,7 +69,7 @@ export interface Check {
   defect?: string;
   revision: number;
 }
-export interface Finding {
+export interface Finding extends PhotoAttachments {
   id: string;
   houseId: string;
   visitId: string;
@@ -71,7 +77,6 @@ export interface Finding {
   kind: NoteKind;
   body: string;
   speaker: string;
-  photo?: Blob;
   revision: number;
   createdAt: number;
   updatedAt: number;

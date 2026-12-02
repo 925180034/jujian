@@ -1,3 +1,13 @@
+import {inspectOriginalImage} from './archive-files.ts';
+import {validPhotoName, type PhotoOriginal} from './core/photo-original.ts';
+
+export async function retainOriginal(file: File, importedAt: number): Promise<PhotoOriginal> {
+  if (!validPhotoName(file.name)) throw new Error('请缩短或调整文件名后重新选择原文件。');
+  const type = await inspectOriginalImage(file);
+  return {file: file.slice(0, file.size, type), name: file.name, importedAt,
+    lastModified: file.lastModified > 0 ? file.lastModified : undefined};
+}
+
 const maxEdge = 1280;
 const maxBytes = 300 * 1024;
 

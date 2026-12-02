@@ -1,17 +1,20 @@
+import {moveoutMaterials} from './moveout-materials';
+import type {ArchiveData} from './archive-schema';
+import {phaseOf} from './rental-journey';
 import { useEffect, useRef, useState } from 'react';
 import { isSealedBackup, sealBackup, unlockBackup } from './core/sealed-backup';
 import { CalendarReminder } from './CalendarReminder';
 import { Dialog } from './Editor';
 import type { House } from './model';
-import { exportHouseBackup, importHouseBackup, inspectHouseBackup } from './archive-transfer';
+import { readHouseArchive, exportHouseBackup, importHouseBackup, inspectHouseBackup } from './archive-transfer';
 import { defaultReportSections, exportEvidenceReport } from './evidence-report';
 import './archive-transfer.css';
 
 type Action = 'backup' | 'report' | 'restore';
 type Preview = Awaited<ReturnType<typeof inspectHouseBackup>>;
 const choices = [['backup', '完整备份'], ['report', '证据报告'], ['restore', '恢复备份']] as const;
-const sections = [['visits', '到访、检查项与现场记录（含交接留档）'], ['photos', '附现场照片'], ['contracts', '合同各版、引文、答复与核实依据'],
-  ['fullText', '附全部可读合同原文'], ['todos', '复看待办与沟通答复']] as const;
+const sections = [['moveoutMaterials', '列出退租材料目录及待补事项'], ['visits', '到访、检查项与现场记录（含交接留档）'], ['photos', '附现场照片'], ['photoOriginals', '附已保留的照片原文件（含原始元数据）'], ['contracts', '合同各版、引文、答复与核实依据'],
+  ['contractOriginals', '附合同原文件（含未遮盖的身份及签名等信息）'], ['fullText', '附全部可读合同原文'], ['todos', '复看待办与沟通答复'], ['risks', '分阶段避坑事实、所引合同原句及跟进历史'], ['ledger', '报价、实付、押金结算及凭据说明']] as const;
 function downloadName(houseName: string, report: boolean) {
   const name = houseName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim().slice(0, 64) || '房屋';
   const date = new Date();
@@ -19,11 +22,11 @@ function downloadName(houseName: string, report: boolean) {
   return name + '·' + day + (report ? '·证据报告.html' : '·完整备份.jujian');
 }
 
-export function ArchiveTransfer({ house, onClose, onRestored }: {
-  house?: House; onClose: () => void; onRestored: (houseId: string, status: 'restored' | 'existing') => void | Promise<void>;
+export function ArchiveTransfer({ house, onClose, onRestored, initialAction, leavingMaterials }: {
+  house?: House; initialAction?: Action; leavingMaterials?: boolean; onClose: () => void; onRestored: (houseId: string, status: 'restored' | 'existing') => void | Promise<void>;
 }) {
-  const [action, setAction] = useState<Action>(house ? 'backup' : 'restore');
-  const [selected, setSelected] = useState(defaultReportSections);
+  const [action, setAction] = useState<Action>(house ? initialAction ?? 'backup' : 'restore');
+  const [selected, setSelected] = useState({ ...defaultReportSections, moveoutMaterials: leavingMaterials ?? (!!house && phaseOf(house)==='leaving'), risks: !!house?.riskBook, ledger: !!house?.rentalLedger });
   const [file, setFile] = useState<Blob>();
   const [locked, setLocked] = useState<File>();
   const [encrypt, setEncrypt] = useState(false);
@@ -36,6 +39,19 @@ export function ArchiveTransfer({ house, onClose, onRestored }: {
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   useEffect(() => () => { if (download) URL.revokeObjectURL(download.url); }, [download]);
+
+  const [materialSource, setMaterialSource] = useState<ArchiveData>();
+  const [materialError, setMaterialError] = useState('');
+  const showMaterials = action === 'report' && selected.moveoutMaterials;
+  useEffect(() => {
+    if (!house || !showMaterials) return;
+    let active = true;
+    setMaterialSource(undefined);
+    setMaterialError('');
+    readHouseArchive(house.id).then(data => { if (active) setMaterialSource(data); },
+      () => { if (active) setMaterialError('材料目录暂时无法读取，请重新打开导出面板。'); });
+    return () => { active = false; };
+  }, [house?.id, showMaterials]);
 
   function resetFeedback() {
     setFeedback('');
@@ -120,10 +136,16 @@ export function ArchiveTransfer({ house, onClose, onRestored }: {
       </> : <>
         {isReport ? <>
           <p>生成可离线打开、打印和转发的只读 HTML 文件。请选择接收人需要的证据。</p>
+          {showMaterials && <section className="moveout-materials" aria-label="退租材料目录"><h3>退租材料目录</h3>
+            {materialSource ? <dl>{moveoutMaterials(materialSource, selected).map(row=><div key={row.title}>
+              <dt><strong>{row.title}</strong></dt><dd>{row.notes.join(' ')}</dd></div>)}</dl> :
+              <p role="status">{materialError || '正在读取本房材料…'}</p>}
+          </section>}
           <fieldset className="transfer-sections" disabled={busy}><legend>报告内容</legend>
             {sections.map(([key, label]) => {
-              const nested = key === 'photos' || key === 'fullText';
-              const enabled = key === 'photos' ? selected.visits : key === 'fullText' ? selected.contracts : true;
+              if ((key === 'risks' && !house?.riskBook) || (key === 'ledger' && !house?.rentalLedger)) return null;
+              const nested = key === 'photos' || key === 'photoOriginals' || key === 'contractOriginals' || key === 'fullText';
+              const enabled = key === 'photoOriginals' ? selected.visits && selected.photos : key === 'photos' ? selected.visits : (key === 'fullText' || key === 'contractOriginals') ? selected.contracts : true;
               return <label key={key} className={nested ? 'transfer-child' : undefined}>
                 <input type="checkbox" checked={enabled && selected[key]} disabled={!enabled} onChange={e => {
                   setSelected({ ...selected, [key]: e.currentTarget.checked }); resetFeedback();
@@ -131,12 +153,13 @@ export function ArchiveTransfer({ house, onClose, onRestored }: {
               </label>;
             })}
           </fieldset>
+
         </> : <p>将这套房的已保存记录、照片、合同原件及核实历史存成 .jujian 文件，之后可在本机或另一台设备恢复。未提交的草稿保留在原设备。</p>}
         {!isReport && <><label><input type="checkbox" checked={encrypt} onChange={e=>{setEncrypt(e.target.checked);setPassword('');setRepeat('');resetFeedback();}}/> 用密码加密备份</label>
           {encrypt && <><label className="field">设置备份密码<input type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
           <label className="field">重复备份密码<input type="password" autoComplete="new-password" value={repeat} onChange={e=>setRepeat(e.target.value)}/></label></>}</>}
         <p className="muted">{isReport ? '文件含所选原话、姓名及附件，生成后可自行分享。' : encrypt ? '解锁需要此密码，居间无法找回密码。' : '备份为未加密文件，包含私人资料，请保存到可信位置。'}</p>
-        <button type="button" className="primary-button" disabled={busy || (isReport && !selected.visits && !selected.contracts && !selected.todos)}
+        <button type="button" className="primary-button" disabled={busy || (isReport && !selected.visits && !selected.contracts && !selected.todos && !selected.risks && !selected.ledger)}
           onClick={exportFile}>{isReport ? '导出证据报告' : '下载完整备份'}</button>
       </>}
       {(feedback || busy) && <p role="status">{busy ? '正在处理文件…' : feedback} {download && <a href={download.url} download={download.name}>再次下载</a>}</p>}

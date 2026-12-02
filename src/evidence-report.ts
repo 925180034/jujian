@@ -1,19 +1,36 @@
+import {moveoutMaterials} from './moveout-materials.ts';
+import { riskBookReport } from './core/risk-book.ts';
+import { rentalLedgerReport, type LedgerProof } from './core/rental-ledger.ts';
+import {photoDownloadName, type PhotoOriginal} from './core/photo-original.ts';
 import {evidenceSummary} from './core/tenancy-evidence.ts';
 import { wordWarningLabels } from './contract-model.ts';
 import type { ContractEvidenceContext, ContractItem, ContractReply, ContractVersion, Quote } from './contract-model.ts';
 import { readHouseArchive } from './archive-transfer.ts';
-import { encodeFile, maxBackupBytes } from './archive-files.ts';
+import { encodeFile, maxBackupBytes, originalKind } from './archive-files.ts';
 import { segmentLabel as source, selectedRange } from './contract-scope.ts';
-import { stageOf } from './rental-journey.ts';
+import { phaseLabels, stageOf } from './rental-journey.ts';
 
-export interface ReportSections { visits: boolean; photos: boolean; contracts: boolean; fullText: boolean; todos: boolean }
-export const defaultReportSections: ReportSections = { visits: true, photos: true, contracts: true, fullText: false, todos: true };
+export interface ReportSections { moveoutMaterials?: boolean; contractOriginals?: boolean; risks?: boolean; ledger?: boolean; visits: boolean; photos: boolean; photoOriginals?: boolean; contracts: boolean; fullText: boolean; todos: boolean }
+export const defaultReportSections: ReportSections = { moveoutMaterials:false, contractOriginals:false, risks: true, ledger: true, visits: true, photos: true, photoOriginals: false, contracts: true, fullText: false, todos: true };
 const escaped: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function html(s: string) { return s.replace(/[&<>"']/g, char => escaped[char]); }
 function time(ms: number) {
   const date = new Date(ms);
   return '<time datetime="' + date.toISOString() + '">' + html(date.toLocaleString('zh-CN', { hour12: false, timeZoneName: 'short' })) + '</time>';
 }
+async function photoReport(preview: Blob, original: PhotoOriginal | undefined, alt: string, includeOriginal?: boolean) {
+  const {packed, detected} = await encodeFile(preview, 'photo');
+  let caption = original ? '压缩预览' : '压缩预览 · 未保留原文件';
+  if (original && includeOriginal) {
+    const attachment = await encodeFile(original.file, 'photo-original');
+    caption += ' · <a download="' + html(photoDownloadName(original.name, attachment.detected)) + '" href="data:' + attachment.detected + ';base64,' +
+      attachment.packed.base64 + '">下载原文件 · ' + html(original.name) + '</a><br>原件导入时间　' + time(original.importedAt) +
+      (original.lastModified !== undefined ? '<br>文件修改时间（设备提供）　' + time(original.lastModified) : '');
+  }
+  return '<figure><img alt="' + html(alt) + '" src="data:' + detected + ';base64,' + packed.base64 +
+    '"><figcaption class="meta">' + caption + '</figcaption></figure>';
+}
+
 const scopeNames = { full: '全文', partial: '部分可读', excerpt: '节选' };
 function citation(version: ContractVersion, q?: Quote) {
   if (!q) return '';
@@ -54,12 +71,25 @@ function groupBy<T>(rows: T[], key: (row: T) => string) {
 }
 
 export async function exportEvidenceReport(houseId: string, selected: ReportSections = defaultReportSections) {
-  if (!selected.visits && !selected.contracts && !selected.todos) throw new Error('请至少选择一组报告内容。');
+  if (!selected.visits && !selected.contracts && !selected.todos && !selected.risks && !selected.ledger) throw new Error('请至少选择一组报告内容。');
   const data = await readHouseArchive(houseId);
   const content: string[] = [];
+  const contractBytes = selected.contracts && selected.contractOriginals ?
+    data.contracts.reduce((sum, v) => sum + (v.originalFile?.size ?? 0), 0) : 0;
+  const photoBytes = selected.visits && selected.photos ?
+    [...data.tenancyEvidence, ...data.findings].reduce((sum, row) =>
+      sum + (row.photo?.size ?? 0) + (selected.photoOriginals ? (row.photoOriginal?.file.size ?? 0) : 0), 0) : 0;
+  const sizeMessage = '证据报告超过 64 MiB，请减少所附原文件、照片或全文后导出。';
+  if ((contractBytes + photoBytes) * 4 / 3 > maxBackupBytes) throw new Error(sizeMessage);
+  if (selected.moveoutMaterials) {
+    content.push('<section><h2>退租材料目录</h2><p>按本报告所选资料列出。关联的附件请逐项核对。</p><dl>');
+    for (const row of moveoutMaterials(data, selected)) {
+      content.push('<dt><strong>'+html(row.title)+'</strong></dt><dd>'+html(row.notes.join(' '))+' '+
+        row.links.map(link=>'<a href="#'+html(link.target)+'">'+html(link.label)+'</a>').join(' · ')+'</dd>');
+    }
+    content.push('</dl></section>');
+  }
   if (selected.visits) {
-    const photoBytes = data.tenancyEvidence.reduce((sum, row) => sum + (row.photo?.size ?? 0), 0) + data.findings.reduce((sum, f) => sum + (f.photo?.size ?? 0), 0);
-    if (selected.photos && photoBytes * 4 / 3 > maxBackupBytes) throw new Error('照片总量过大，请取消照片后导出报告。');
     const checks = groupBy(data.checks, c => c.visitId);
     const findings = groupBy(data.findings, f => f.checkId);
     content.push('<section><h2>现场记录</h2>');
@@ -74,8 +104,7 @@ export async function exportEvidenceReport(houseId: string, selected: ReportSect
           content.push('<div class="event"><strong>' + html(f.kind) + (f.speaker ? ' · ' + html(f.speaker) : '') + '</strong>　' +
             time(f.createdAt) + (f.updatedAt !== f.createdAt ? '　更新　' + time(f.updatedAt) : '') + '<p>' + html(f.body) + '</p>');
           if (selected.photos && f.photo) {
-            const { packed, detected } = await encodeFile(f.photo, 'photo');
-            content.push('<img alt="' + html(check.title + ' · 现场照片') + '" src="data:' + detected + ';base64,' + packed.base64 + '">');
+            content.push(await photoReport(f.photo, f.photoOriginal, check.title + ' · 现场照片', selected.photoOriginals));
           }
           content.push('</div>');
         }
@@ -83,21 +112,20 @@ export async function exportEvidenceReport(houseId: string, selected: ReportSect
       }
     }
     if (data.tenancyEvidence.length) {
-      content.push('<h3>入住与退租对照</h3>');
+      content.push('<h3 id="handovers">入住与退租对照</h3>');
       for (const [place, entries] of groupBy(data.tenancyEvidence, row => row.place)) {
         content.push('<h4>' + html(place) + '</h4>');
         for (const row of entries.sort((a, b) => a.at - b.at)) {
           content.push('<article><strong>' + (row.phase === 'movein' ? '入住' : '退租') + '</strong>　' + time(row.at) + '<p>' + html(evidenceSummary(row)) + '</p>');
           if (selected.photos && row.photo) {
-            const {packed, detected} = await encodeFile(row.photo, 'photo');
-            content.push('<img alt="交接照片" src="data:' + detected + ';base64,' + packed.base64 + '">');
+            content.push(await photoReport(row.photo, row.photoOriginal, '交接照片', selected.photoOriginals));
           }
           content.push('</article>');
         }
       }
     }
     if (data.house.handoverReceipts?.length) {
-      content.push('<h3>入住交接验收</h3>');
+      content.push('<h3 id="accepted">入住交接验收</h3>');
       for (const r of data.house.handoverReceipts) {
         content.push('<article><h4>' + html(r.checkTitle) + ' · ' + (r.accepted ? '已验收' : '待验收') +
           '</h4><p>交付承诺　' + html(r.body) + (r.speaker ? ' · ' + html(r.speaker) : '') + '</p><p class="meta">现场记录　' +
@@ -106,15 +134,53 @@ export async function exportEvidenceReport(houseId: string, selected: ReportSect
     }
     content.push('</section>');
   }
+  const findingRevisions = new Map(data.findings.map(f => [f.id, f.revision]));
+  const versionNumbers = new Map(data.contracts.map(v => [v.id, v.number]));
+  function formatProof(proof: LedgerProof) {
+    if (proof.kind === 'contract') {
+      return selected.contracts ? '合同依据 · '+proof.label : '合同 V'+versionNumbers.get(proof.id)+' · 来源未附';
+    }
+    const kind = proof.kind === 'finding' ? '现场记录' : '交接记录';
+    if (!selected.visits) return kind+' · 来源未附';
+    const stale = proof.kind === 'finding' && (proof.revision === undefined || proof.revision !== findingRevisions.get(proof.id));
+    return kind+' · '+proof.label+(stale ? '（附件修订待核）' : '');
+  }
+  if (selected.risks && data.house.riskBook) {
+    content.push('<section id="risk-history"><h2>避坑核验历史</h2><p>' + html(riskBookReport(data.house.riskBook, data.contracts, {formatProof, includeQuoteText:selected.contracts})) + '</p></section>');
+  }
+  if (selected.ledger && data.house.rentalLedger?.events.length) {
+    // The source of a converted deposit is generated from a handover location, including in later corrections.
+    const ledger = selected.visits ? data.house.rentalLedger : {events:data.house.rentalLedger.events.map(e =>
+      'legacyHandoverId' in e && e.legacyHandoverId ? {...e, source:'由交接记录转入 · 来源未附'} : e)};
+    content.push('<section id="ledger"><h2>报价、押金与争议扣款</h2><p>' + html(rentalLedgerReport(ledger, formatProof)) + '</p></section>');
+  }
   if (selected.contracts) {
+    if (data.house.phaseAcknowledgements?.length) {
+      content.push('<section><h2>登记实际阶段时的合同待核事项</h2>');
+      for (const entry of data.house.phaseAcknowledgements) {
+        const version = data.contracts.find(v => v.id === entry.review.versionId);
+        content.push('<article>' + time(entry.at) + ' · ' + phaseLabels[entry.phase] + ' · 合同 V' + version?.number +
+          '<p>' + html(entry.review.questions.map(q => q.question).join('\n')) + '</p></article>');
+      }
+      content.push('</section>');
+    }
     const items = groupBy(data.contractItems, i => i.versionId);
     const linked = new Map(data.todos.filter(t => t.source.kind === 'contract').map(t => [t.source.id, t]));
-    content.push('<section><h2>合同核对</h2>');
+    content.push('<section id="contract-review"><h2>合同核对</h2>');
     if (!data.contracts.length) content.push('<p>尚未保存合同。</p>');
     for (const v of data.contracts.sort((a, b) => b.number - a.number)) {
-      content.push('<h3>合同 V' + v.number + '</h3><p class="meta">导入　' + time(v.createdAt) + ' · ' + html(scopeNames[v.scope]) + ' · ' +
+      content.push('<h3 id="contract-v' + v.number + '">合同 V' + v.number + '</h3><p class="meta">导入　' + time(v.createdAt) + ' · ' + html(scopeNames[v.scope]) + ' · ' +
         (v.source === 'paste' ? '粘贴文本' : html(({ pdf: 'PDF', docx: 'Word', image: '纸质合同图片' })[v.source] + ' · ' + (v.filename ?? '原件'))) +
         (v.pageCount ? ' · 共 ' + v.pageCount + ' 页' : ' · ' + v.segments.length + ' 段') + '</p>');
+      if (selected.contractOriginals && v.originalFile) {
+        const {packed, detected} = await encodeFile(v.originalFile, originalKind(v.source));
+        const sourceName = (v.filename ?? '合同 V'+v.number).replace(/[\\/\u0000-\u001f]/g, '_');
+        const ext = v.source === 'docx' ? '.docx' : '.pdf';
+        const name = v.source === 'image' ? photoDownloadName(sourceName, detected) :
+          sourceName.toLowerCase().endsWith(ext) ? sourceName : sourceName + ext;
+        content.push('<p><a download="' + html(name) + '" href="data:' + detected + ';base64,' + packed.base64 +
+          '">下载合同 V' + v.number + ' 原文件 · ' + html(name) + '</a></p>');
+      }
       for (const warning of v.wordWarnings ?? []) content.push('<p>' + html(wordWarningLabels[warning]) + '</p>');
       for (const [index, s] of v.segments.entries()) if (s.transcription) content.push('<p>' + source(v, index) + '</p>');
       if (v.pageCount) content.push('<p>可读页　' + [...new Set(v.segments.map(s => s.page))].join('、') + '</p>');
@@ -127,7 +193,7 @@ export async function exportEvidenceReport(houseId: string, selected: ReportSect
     content.push('</section>');
   }
   if (selected.todos) {
-    content.push('<section><h2>复看待办</h2>');
+    content.push('<section id="followups"><h2>复看待办</h2>');
     if (!data.todos.length) content.push('<p>尚无复看待办。</p>');
     for (const t of data.todos.sort((a, b) => a.createdAt - b.createdAt)) {
       content.push('<article><h4>' + html(t.label) + '</h4><p class="meta">' + (t.done ? '已完成' : '待处理') + ' · ' + html(t.context) +
@@ -142,5 +208,7 @@ export async function exportEvidenceReport(houseId: string, selected: ReportSect
     'body{margin:auto;max-width:760px;padding:24px 18px 60px;background:#fffefc;color:#252c28;font:16px/1.65 system-ui,sans-serif;overflow-wrap:anywhere}h1,h2{font-family:serif;color:#344b40}h2{border-bottom:2px solid #344b40;padding-bottom:6px;margin-top:2em}h3{margin:1.6em 0 .3em}h4,p{margin:.5em 0;white-space:pre-wrap}h4{font-size:1.08em}article{border-top:1px solid #d6d9d0;padding:12px 0}small,.meta,time,footer{font-size:.875em;color:#526056}.event{border-left:2px solid #d6d9d0;margin:12px 0;padding:0 14px}blockquote{margin:12px 0;padding:12px 16px;background:#f4f5ee;white-space:pre-wrap}img{display:block;max-width:100%;max-height:400px;object-fit:contain;margin:.5em 0}@media print{body{max-width:none}h2,h3,h4{break-after:avoid}img,blockquote{break-inside:avoid}}' +
     '</style><main><header><p>居间 · 只读证据报告</p><h1>' + html(data.house.name) + '</h1><p class="meta">' +
     html(stageOf(data.house)) + ' · 建档　' + time(data.house.createdAt) + ' · 导出　' + time(Date.now()) + '</p></header>', ...content, '</main></html>'];
-  return new Blob(fragments, { type: 'text/html;charset=utf-8' });
+  const file = new Blob(fragments, { type: 'text/html;charset=utf-8' });
+  if (file.size > maxBackupBytes) throw new Error(sizeMessage);
+  return file;
 }

@@ -1,3 +1,5 @@
+import type { RiskPage } from './HouseRiskTools';
+import { riskBookSummary } from './core/risk-book';
 import { useId, useState } from 'react';
 import threshold from '../design-systems/jujian/assets/brand/threshold.svg';
 import { Dialog, Icon } from './Editor';
@@ -6,7 +8,7 @@ import { TenancyEvidence } from './TenancyEvidence';
 import { handoverRows } from './handover';
 import type { House, RentalBudget, ViewState } from './model';
 import {
-  contractBlockReason, isOccupancyPhase, journeyAction, pendingContractCount,
+  contractBlockReason, isOccupancyPhase, journeyAction, pendingReview, type PendingReview,
   phaseDetails, phaseLabels, phaseOf, stageOf, type RentalPhase,
 } from './rental-journey';
 import { setHandoverAccepted, setRentalBudget, setRentalPhase, setRentalTask } from './store';
@@ -20,6 +22,8 @@ interface JourneyProps {
   onTodos: () => void;
   onContracts: () => void;
   onSpace: () => void;
+  onReport: () => void;
+  onTool: (page: RiskPage) => void;
   onChanged: () => Promise<void>;
 }
 type SheetProps = Pick<JourneyProps, 'house' | 'onChanged'> & { onClose: () => void };
@@ -35,24 +39,30 @@ function amount(value: number) {
   return '¥' + value.toLocaleString('zh-CN');
 }
 
-function PhaseChooser({ house, pending, onContracts, onChanged, onClose }: SheetProps & { pending: number; onContracts: () => void }) {
+function PhaseChooser({ house, review, onContracts, onChanged, onClose }: SheetProps & { review?: PendingReview; onContracts: () => void }) {
   const current = phaseOf(house);
+  const [acknowledged, setAcknowledged] = useState('');
+  const signature = JSON.stringify(review);
+  const needsConsent = !!review && acknowledged !== signature;
   const descriptionId = useId();
   const { busy, committed, error, run } = useContractWrite(onChanged);
   return <Dialog title="当前租房阶段" context={house.name} onClose={onClose} busy={busy}>
     <p className="muted journey-guide">选择这套房目前的阶段，首页会显示对应任务。</p>
-    {pending > 0 && <div className="journey-guide"><p>{contractBlockReason(pending)}</p>
+    {review && <div className="journey-guide"><p>{contractBlockReason(review.questions.length)}</p>
+      <ul>{review.questions.map(row => <li key={row.id}>{row.question}</li>)}</ul>
+      <label><input type="checkbox" checked={!needsConsent} onChange={e => setAcknowledged(e.target.checked ? signature : '')}/>
+        我已了解以上待核实事项，按实际情况登记阶段</label>
       <button type="button" className="text-button" onClick={onContracts}>去核对合同<Icon name="arrow"/></button></div>}
     <div className="journey-choices">{phases.map(phase => <button key={phase} type="button"
       aria-label={phaseLabels[phase]} aria-describedby={descriptionId + phase} aria-pressed={phase === current}
-      className="journey-choice" disabled={busy || committed || (pending > 0 && phase !== current && isOccupancyPhase(phase))}
+      className="journey-choice" disabled={busy || committed || (needsConsent && phase !== current && isOccupancyPhase(phase))}
       data-initial-focus={phase === current || undefined}
       onClick={() => {
         if (phase === current) onClose();
-        else void run(() => setRentalPhase(house.id, phase, stageOf(house)), onClose);
+        else void run(() => setRentalPhase(house.id, phase, stageOf(house), !needsConsent ? review : undefined), onClose);
       }}>
       <span><strong>{phaseLabels[phase]}</strong><small id={descriptionId + phase}>
-        {pending > 0 && phase !== current && isOccupancyPhase(phase) ? '需先核实最新合同的问题' : phaseDetails[phase].action}
+        {needsConsent && phase !== current && isOccupancyPhase(phase) ? '请先阅读上方待核实事项' : phaseDetails[phase].action}
       </small></span>
       <Icon name={phase === current ? 'check' : 'next'}/>
     </button>)}</div>
@@ -143,13 +153,14 @@ function TaskSheet({ house, phase, visits, version, onChanged, onClose }: SheetP
   </Dialog>;
 }
 
-function JourneyCard({ house, data, onArchive, onVisit, onTodos, onContracts, onSpace, onChanged }: JourneyProps) {
+function JourneyCard({ house, data, onArchive, onVisit, onTodos, onContracts, onSpace, onTool, onReport, onChanged }: JourneyProps) {
   const [panel, setPanel] = useState<'phases' | RentalPhase>();
   const sectionId = useId();
   const phase = phaseOf(house);
   const stage = stageOf(house);
   const abandoned = stage === '已放弃';
   const phaseName = stage === '待复看' ? stage : phaseLabels[phase];
+  const risk = riskBookSummary(house.riskBook);
   const prepared = phase === 'prepare' && house.rentalBudget;
   const { destination, lead, detail, action } = journeyAction(house, data);
   function openAction() {
@@ -180,8 +191,16 @@ function JourneyCard({ house, data, onArchive, onVisit, onTodos, onContracts, on
       </div><button type="button" className="journey-cta" onClick={openAction}>
         {action}<Icon name="arrow"/></button></div>
     </div>
+    {!abandoned && <div className="journey-related">
+      {(phase === 'prepare' || phase === 'viewing' || phase === 'signing') && <button className="text-button" onClick={() => onTool('payment')}>付款前核对</button>}
+      <button className="text-button" onClick={() => onTool('risks')}>{phaseLabels[phase]}避坑清单</button>
+      {(phase === 'movein' || phase === 'leaving') && <button className="text-button" onClick={() => onTool('deposit')}>押金结算</button>}
+      {phase === 'leaving' && <button className="text-button" onClick={onReport}>退租材料目录</button>}
+      {risk.open > 0 && <button className="text-button" onClick={() => onTool('riskFollow')}>继续跟进 {risk.open} 项{risk.critical > 0 && ' · 含红线'}</button>}
+      {isOccupancyPhase(phase) && pendingReview(data.contractItems, data.contracts[0]?.id) && <button className="text-button" onClick={onContracts}>继续核实合同事项</button>}
+    </div>}
     {panel === 'phases' && !abandoned && <PhaseChooser house={house}
-      pending={pendingContractCount(data.contractItems, data.contracts[0]?.id)} onContracts={onContracts}
+      review={pendingReview(data.contractItems, data.contracts[0]?.id)} onContracts={onContracts}
       onChanged={onChanged} onClose={() => setPanel(undefined)}/>}
     {panel && panel !== 'phases' && <TaskSheet phase={panel} house={house} visits={data.visits} version={data.contracts[0]} onChanged={onChanged} onClose={() => setPanel(undefined)}/>}
   </section>;

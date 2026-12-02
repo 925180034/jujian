@@ -1,0 +1,35 @@
+.risk-book { color: var(--fg); min-width: 0; }
+.risk-book p, .risk-book dd, .risk-book strong, .risk-book a { overflow-wrap: anywhere; }
+.risk-tabs, .risk-actions, .risk-tags fieldset > div { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.risk-tabs { padding-block: var(--space-2); border-bottom: 1px solid var(--border); }
+.risk-tabs button { background: transparent; color: var(--fg-2); border: 1px solid transparent; padding: var(--space-2) var(--space-3); min-height: var(--target-min); border-radius: var(--radius-control); font: inherit; }
+.risk-tabs button[aria-pressed="true"] { color: var(--accent); background: var(--surface-sage); font-weight: var(--weight-semibold); }
+.risk-stage, .risk-copy, .risk-tags { margin-block: var(--space-4); }
+.risk-tags-link { text-align: start; margin-bottom: var(--space-2); }
+.risk-tags fieldset, .risk-editor fieldset { min-width: 0; margin: 0; border: 0; padding: 0; }
+.risk-tags legend, .risk-editor legend { font-weight: var(--weight-semibold); margin-bottom: var(--space-2); }
+.risk-tags fieldset > div { margin-bottom: var(--space-3); }
+.risk-tags label { display: inline-flex; align-items: center; gap: var(--space-1); padding-inline: var(--space-2); min-height: var(--target-min); cursor: pointer; }
+.risk-tags input { accent-color: var(--accent); }
+.risk-rows, .risk-references ul { list-style: none; padding: 0; margin: 0; }
+.risk-rows > li { border-bottom: 1px solid var(--border); }
+.risk-row { width: 100%; background: transparent; color: var(--fg); cursor: pointer; border: 0; display: flex; align-items: center; justify-content: space-between; min-height: var(--target-min); gap: var(--space-3); text-align: start; padding: var(--space-3) 0; font: inherit; }
+.risk-row small, .risk-history small, .risk-references small { display: block; color: var(--muted); font-size: var(--text-xs); }
+.risk-row strong { display: block; }
+.risk-state { color: var(--muted); font-size: var(--text-sm); flex-shrink: 0; max-width: 40%; }
+.risk-state[data-state="存在问题"] { color: var(--danger); }
+.risk-state[data-state="待核实"] { color: var(--warn); }
+.risk-state[data-state="已处理"], .risk-state[data-state="已核实无明显问题"] { color: var(--success); }
+.risk-detail { padding-bottom: var(--space-4); }
+.risk-detail dl { margin: var(--space-2) 0; }
+.risk-detail dt { color: var(--fg-2); margin-top: var(--space-2); font-weight: var(--weight-semibold); }
+.risk-detail dd { margin: 0; }
+.risk-detail summary { cursor: pointer; color: var(--accent); padding-block: var(--space-3); }
+.risk-references li, .risk-history li { padding-block: var(--space-2); }
+.risk-history ol { padding-inline-start: var(--space-5); }
+.risk-history p, .risk-copy p { margin-block: var(--space-2); white-space: pre-wrap; }
+.risk-history blockquote { max-height: 14em; margin-inline: 0; padding: var(--space-2); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); }
+.risk-history mark { color: var(--fg); background: var(--warn-bg); }
+.risk-editor fieldset { display: grid; gap: var(--space-3); }
+.risk-book .risk-actions { margin-block: var(--space-2); }
+.risk-payment-warning { background: var(--danger-bg); color: var(--danger); padding: var(--space-3); border-inline-start: 3px solid var(--danger); }

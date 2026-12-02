@@ -177,3 +177,31 @@ test('下一步跟随离场决定、当前合同版本和本房预约', async ()
   assert.equal(view.house?.stage, '待复看');
   assert.equal(view.house?.revisitAt, undefined);
 });
+
+test('登记实际入住会保留当时待核实问题，旧版本的知悉记录不能用于新版本', async () => {
+  await store.createHouse('a', 'visit', '一号');
+  const input = { source: 'paste' as const, scope: 'full' as const, segments: [{ id: 'p', text: '双方协商。' }] };
+  await store.createContract('a', 'c1', input);
+  const question = { attention: '重点关注' as const, category: '维修责任' as const, question: '由谁承担？' };
+  await store.saveContractItem('a', 'c1', 'q1', question, 0);
+  const { pendingReview } = await import('../src/rental-journey.ts');
+  const acknowledgement = pendingReview((await store.loadView('a')).contractItems, 'c1');
+  await store.createContract('a', 'c2', input);
+  await store.saveContractItem('a', 'c2', 'q2', question, 0);
+  await assert.rejects(store.setRentalPhase('a', 'movein', 'viewing', acknowledgement));
+  const latest = pendingReview((await store.loadView('a')).contractItems, 'c2');
+  await store.setRentalPhase('a', 'movein', 'viewing', latest);
+  await store.setRentalPhase('a', 'movein', 'viewing', latest);
+  const saved = await store.loadView('a');
+  assert.equal(saved.house?.stage, '刚刚入住');
+  assert.deepEqual(saved.house?.phaseAcknowledgements?.map(row => row.review), [latest]);
+  assert.equal(saved.contractItems.find(row => row.id === 'q2')?.verified, false);
+});
+
+test('只有一般信息提示时可以直接登记入住', async () => {
+  await store.createHouse('a', 'visit', '一号');
+  await store.createContract('a', 'c1', { source: 'paste', scope: 'full', segments: [{ id: 'p', text: '留存合同。' }] });
+  await store.saveContractItem('a', 'c1', 'q', { attention: '信息提示', category: '维修责任', question: '保留条款原文。' }, 0);
+  await store.setRentalPhase('a', 'movein', 'viewing');
+  assert.equal((await store.loadView('a')).house?.stage, '刚刚入住');
+});

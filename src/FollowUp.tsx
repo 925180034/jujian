@@ -1,11 +1,12 @@
 import { storagePrefix } from './storage-context.ts';
 import { isHouseDeleted } from './house-cleanup';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Dialog, Icon, LocalPhoto, newId } from './Editor';
+import { Dialog, Icon, SavedPhoto, newId } from './Editor';
 import { addFollowUp, appendReply, finishVisit, setRevisitAppointment, setTodoDone } from './store';
 import { appointmentLabel, isOccupancyPhase, phaseOf, stageOf } from './rental-journey';
 import { useContractWrite } from './ContractForms';
 import { historicalTodo } from './contract-model';
+import type {PhotoOriginal} from './core/photo-original';
 import type { Decision, FollowUp, House, SelectedSource, SourceRef, ViewState, VisitSummary } from './model';
 import './follow-up.css';
 
@@ -21,12 +22,13 @@ interface SourceLine {
   detail: string;
   hint?: string;
   photo?: Blob;
+  photoOriginal?: PhotoOriginal;
 }
 
 function sourceGroups({ checks, findings }: Pick<VisitSummary, 'checks' | 'findings'>) {
   const names = new Map(checks.map(check => [check.id, check.title]));
   const notes = (kind: '现场观察' | '对方承诺'): SourceLine[] => findings.filter(note => note.kind === kind).map(note => ({
-    source: { kind: 'finding', id: note.id }, revision: note.revision, text: note.body, photo: note.photo,
+    source: { kind: 'finding', id: note.id }, revision: note.revision, text: note.body, photo: note.photo, photoOriginal: note.photoOriginal,
     detail: [names.get(note.checkId), note.speaker, dateFormat.format(note.createdAt)].filter(Boolean).join(' · '),
   }));
   const items = (checked: boolean): SourceLine[] => checks.filter(check => (check.status === '已检查') === checked).map(check => ({
@@ -86,7 +88,7 @@ function SourcePhoto({ row }: { row: SourceLine }) {
   if (!row.photo) return null;
   return <details className="source-photo" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>现场照片</summary>
-    {open && <LocalPhoto blob={row.photo} alt={'与「' + row.text + '」一起保存的现场照片'}/>}
+    {open && <SavedPhoto blob={row.photo} original={row.photoOriginal} alt={'与「' + row.text + '」一起保存的现场照片'}/>}
   </details>;
 }
 

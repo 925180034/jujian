@@ -1,3 +1,5 @@
+import { ArchiveTransfer } from './ArchiveTransfer';
+import { HouseRiskTools, isRiskPage, type RiskPage } from './HouseRiskTools';
 import { useEffect, useRef, useState } from 'react';
 import brandMark from '../design-systems/jujian/assets/brand/logo.svg';
 import { Icon, newId, RecordEditor } from './Editor';
@@ -23,7 +25,7 @@ type Position = { page: Page; houseId?: string; visitId?: string; checkId?: stri
 type Modal =
   | { type: 'house'; id: string; visitId: string; firstTitle?: string; name?: string; profile?: GuideProfile; nextPage?: HousePage }
   | { type: 'check'; house: House; id: string; name?: string }
-  | { type: 'delete'; house: House }
+  | { type: 'delete' | 'report'; house: House }
   | { type: 'record'; check: Check; houseName: string; finding?: Finding };
 type Problem = { message: string; retry?: () => void };
 type OpenEditor = { houseId: string; checkId: string; findingId?: string };
@@ -64,7 +66,7 @@ function withoutDeletedHouses(view: ViewState, removed: Set<string>): ViewState 
 function Navigation({ mobile, page, onPage }: { mobile?: boolean; page: Page; onPage: (page: Page) => void }) {
   return <nav className={mobile ? 'bottom-nav' : 'top-nav'} aria-label={mobile ? '移动端导航' : '主导航'}>
     {navItems.map(item => <button type="button" key={item.page} className="nav-link"
-      aria-current={page === item.page || (['visit', 'review', 'todos', 'contracts', 'journey', 'space'].includes(page) && item.page === 'archive') ? 'page' : undefined}
+      aria-current={page === item.page || ((isRiskPage(page) || ['visit', 'review', 'todos', 'contracts', 'journey', 'space'].includes(page)) && item.page === 'archive') ? 'page' : undefined}
       onClick={() => onPage(item.page)}><Icon name={item.icon}/>{item.label}</button>)}
   </nav>;
 }
@@ -96,7 +98,7 @@ export default function App() {
     view = withoutDeletedHouses(view, deletedIds.current);
     const chosen = view.checks.find(check => check.id === preferred)?.id || view.checkId;
     let validPage = nextPage;
-    if (['visit', 'review', 'todos', 'contracts', 'journey', 'space'].includes(nextPage) && !view.house) validPage = 'archive';
+    if ((isRiskPage(nextPage) || ['visit', 'review', 'todos', 'contracts', 'journey', 'space'].includes(nextPage)) && !view.house) validPage = 'archive';
     else if ((nextPage === 'visit' || nextPage === 'review') && closedVisit(view)) validPage = 'todos';
     setData({ ...view, checkId: chosen });
     const previous = position.current;
@@ -307,7 +309,7 @@ export default function App() {
       window.scrollTo(0, 0);
     });
   }
-  async function reloadJourney(houseId: string, from: 'home' | 'journey') {
+  async function reloadJourney(houseId: string, from: 'home' | 'journey' | RiskPage) {
     if (working.current || position.current?.houseId !== houseId || position.current.page !== from) return;
     const token = ++seq.current;
     const view = await loadView(houseId);
@@ -370,20 +372,22 @@ export default function App() {
         {problem.retry && <button className="text-button" onClick={problem.retry}>重试</button>}</div>}
       {!data && !problem && <p role="status">正在打开本机档案…</p>}
       {data && page === 'home' && <Home data={data} onStart={openCreate} onVisit={visit} onArchive={() => navigate('archive')}
-        onCompare={()=>{setCompareOnEntry(true);navigate('archive');}} onTodos={() => navigate('todos')} onOpen={target => openHousePage(target, data.house?.id)} onChanged={() => reloadJourney(data.house!.id, 'home')}/>}
+        onCompare={()=>{setCompareOnEntry(true);navigate('archive');}} onTodos={() => navigate('todos')} onReport={() => data.house && setModal({type:'report',house:data.house})} onOpen={target => openHousePage(target, data.house?.id)} onChanged={() => reloadJourney(data.house!.id, 'home')}/>}
       {data && page === 'archive' && <Archive data={data} initialCompare={compareOnEntry} onStart={() => openCreate()} onVisit={visit} onOpen={openHousePage}
         onRefresh={() => refresh()} onRestored={async (id, status) => { await selectHouse(id); display(await loadView(id), 'archive'); setNotice(status === 'restored' ? '已恢复房屋档案。' : '这份档案已在本机，保留原记录。'); }}
-        onDelete={house => setModal({ type: 'delete', house })}/>}
+        onReport={house => setModal({ type: 'report', house })} onDelete={house => setModal({ type: 'delete', house })}/>}
       {data?.house && page === 'journey' && <RentalJourney key={'journey/' + data.house.id} house={data.house} data={data} onTodos={() => navigate('todos')} onArchive={() => navigate('archive')}
-        onVisit={() => visit(data.house!.id)} onContracts={() => navigate('contracts')} onSpace={() => navigate('space')}
+        onVisit={() => visit(data.house!.id)} onContracts={() => navigate('contracts')} onSpace={() => navigate('space')} onTool={navigate} onReport={() => setModal({type:'report',house:data.house!})}
         onChanged={() => reloadJourney(data.house!.id, 'journey')}/>}
       {data?.house && page === 'journey' && <CalendarReminder key={data.house.id} house={data.house}/>}
+      {data?.house && isRiskPage(page) && <HouseRiskTools key={page + '/' + data.house.id} page={page} house={data.house} data={data}
+        onReturn={() => navigate('archive')} onReport={() => setModal({type:'report',house:data.house!})} onOpen={navigate} onRefresh={() => reloadJourney(data.house!.id, page)}/>}
       {data?.house && page === 'space' && <>
         <SpaceWorkspace key={data.house.id} house={data.house} onArchive={() => navigate('archive')}/>
       </>}
       {data && page === 'profile' && <Profile data={data} onArchive={() => navigate('archive')}/>}
       {data && page === 'visit' && data.house && <Visit data={data} check={chosen} busy={busy} onCaptured={()=>{setNotice('现场速记已保存。');void refresh();}}
-        onReview={() => navigate('review')} onTodos={() => navigate('todos')} onContracts={() => navigate('contracts')}
+        onRisks={() => navigate('risks')} onReview={() => navigate('review')} onTodos={() => navigate('todos')} onContracts={() => navigate('contracts')}
         onSwitch={() => navigate('archive')} onNewHouse={() => openCreate()} onSelect={id => visit(data.house!.id, id, true)} onStatus={changeStatus}
         onDefect={(check, text) => void perform(async () => { await setCheckDefect(check, text); display(await loadView(check.houseId), 'visit', check.id); setNotice(text ? '硬伤已记入房源对比。' : '已记录这项硬伤得到解决。'); })}
         onRecord={edit} onAdd={() => setModal({ type: 'check', house: data.house!, id: newId() })}/>}
@@ -402,8 +406,9 @@ export default function App() {
           if (viewingContract(data.house!.id) && position.current && position.current.versionId !== versionId)
             locate({ ...position.current, versionId, itemId: undefined });
         }}
-        onChanged={() => reloadContracts(data.house!.id)} onArchive={() => navigate('archive')}
+        onRiskFollow={() => navigate('contractRisks')} onChanged={() => reloadContracts(data.house!.id)} onArchive={() => navigate('archive')}
         onTodo={todoId => { if (viewingContract(data.house!.id)) navigate('todos', { todoId }); }}/>}
+      {data?.house && page === 'todos' && <button className="text-button" onClick={() => navigate('riskFollow')}>查看跨阶段跟进事项</button>}
       <p role="status" className={notice ? 'toast visible' : 'toast'}>{notice}</p>
     </main>
     <Navigation mobile page={page} onPage={navigate}/>
@@ -411,6 +416,8 @@ export default function App() {
       visitClosed={!!data?.visits.some(entry => entry.visit.id === modal.check.visitId && entry.visit.endedAt !== undefined)}
       onRefresh={() => void refresh()}
       onClose={closeModal} onSaved={savedRecord}/>}
+    {modal?.type === 'report' && <ArchiveTransfer house={data?.houses.find(h => h.id === modal.house.id)} initialAction="report" leavingMaterials onClose={closeModal}
+      onRestored={async id => { closeModal(); await selectHouse(id); display(await loadView(id), 'archive'); }}/>}
     {modal?.type === 'delete' && <DeleteHouseDialog key={modal.house.id} house={modal.house} onClose={closeModal} onDeleted={deleted}/>}
     {(modal?.type === 'house' || modal?.type === 'check') && <NameForm key={modal.id} house={modal.type === 'house'} initialName={modal.name} initialProfile={modal.type==='house' ? modal.profile : undefined}
       context={modal.type === 'check' ? modal.house.name : undefined} onSubmit={saveName} onClose={closeModal}/>}

@@ -188,7 +188,7 @@ function ReviewItem({ item, version, todo, readonly, visitOrigin, onRead, onEdit
 }
 
 type ContractProps = {
-  data: ViewState; onChanged: () => Promise<void>; onArchive: () => void; onTodo: (id: string) => void;
+  data: ViewState; onRiskFollow: () => void; onChanged: () => Promise<void>; onArchive: () => void; onTodo: (id: string) => void;
   initialVersionId?: string; initialItemId?: string; onVersionChange?: (versionId: string) => void;
 };
 
@@ -196,7 +196,7 @@ export function Contracts(props: ContractProps) {
   return props.data.house ? <ContractPage key={props.data.house.id} {...props} house={props.data.house}/> : null;
 }
 
-function ContractPage({ data, house, initialVersionId, initialItemId, onVersionChange, onArchive, onChanged, onTodo }: ContractProps & { house: House }) {
+function ContractPage({ data, house, initialVersionId, initialItemId, onVersionChange, onArchive, onChanged, onTodo, onRiskFollow }: ContractProps & { house: House }) {
   const versions = data.contracts.filter(version => version.houseId === house.id);
   const [selected, setSelected] = useState(initialVersionId || versions[0]?.id);
   const [importing, setImporting] = useState(!versions.length);
@@ -209,7 +209,8 @@ function ContractPage({ data, house, initialVersionId, initialItemId, onVersionC
   return <div className="contract-page">
     <header className="page-heading"><div><p className="eyebrow">{house.name} · 本机档案</p>
       <h1>{showImport ? '合同导入' : '合同核对'}</h1></div>
-      <button type="button" className="text-button" onClick={onArchive}><Icon name="back"/>返回房屋档案</button>
+      <div className="inline-actions"><button type="button" className="text-button" onClick={onRiskFollow}>签约核验与现场问题</button>
+        <button type="button" className="text-button" onClick={onArchive}><Icon name="back"/>返回房屋档案</button></div>
     </header>
     {showImport ? <><ContractImport houseId={house.id} onCancel={version ? () => setImporting(false) : onArchive}
       onImported={async id => {

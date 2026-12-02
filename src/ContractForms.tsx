@@ -62,7 +62,7 @@ export function useContractWrite(onChanged: () => Promise<void>) {
   return { busy, committed, error, conflict, clearError, run };
 }
 
-function QuotePicker({ version, initial, onChange }: {
+export function QuotePicker({ version, initial, onChange }: {
   version: ContractVersion; initial?: Quote; onChange: (quote?: Quote) => void;
 }) {
   const [segmentId, setSegmentId] = useState(initial?.segmentId || version.segments[0]?.id);

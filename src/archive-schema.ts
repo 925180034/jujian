@@ -1,3 +1,7 @@
+import { equalValue } from './core/equal-value.ts';
+import { validRiskBook, validRiskProofs, riskBookReferencesValid } from './core/risk-book.ts';
+import { isRentalLedger, validLedgerReferences } from './core/rental-ledger.ts';
+import {validPhotoName, type PhotoAttachments} from './core/photo-original.ts';
 import {validEvidence, type TenancyEvidence} from './core/tenancy-evidence.ts';
 import { validateContract } from './contract-input.ts';
 import { wordWarningLabels, attentionLevels, comparisons, contractCategories, evidenceKinds, type ContractItem, type ContractItemDraft, type ContractVersion, type Quote } from './contract-model.ts';
@@ -14,7 +18,7 @@ export interface ArchiveData<Attachment = Blob> {
   tenancyEvidence: TenancyEvidence<Attachment>[];
   visits: (Visit & { previousVisitId?: string; departureSourceKeys?: string[] })[];
   checks: Check[];
-  findings: (Omit<Finding, 'photo'> & { photo?: Attachment })[];
+  findings: (Omit<Finding, keyof PhotoAttachments> & PhotoAttachments<Attachment>)[];
   contracts: (Omit<ContractVersion, 'originalFile'> & { originalFile?: Attachment })[];
   contractItems: ContractItem[];
   todos: FollowUp[];
@@ -41,6 +45,7 @@ function shape(fields: Record<string, Rule>): Rule {
     Object.entries(fields).every(([k, rule]) => rule(Object.hasOwn(v, k) ? v[k] : undefined));
 }
 const packedFile = shape({ type: text, size: positive, base64: nonempty, crc32: v => typeof v === 'string' && /^[a-f0-9]{8}$/.test(v) });
+const photoOriginal = shape({ name: validPhotoName, importedAt: timestamp, lastModified: optional(timestamp), file: packedFile });
 const noteKind = oneOf('现场观察', '对方承诺');
 const scope = oneOf('full', 'excerpt', 'partial');
 const quote = shape({ versionId: id, segmentId: id, start: natural, end: positive, text: nonempty });
@@ -62,6 +67,9 @@ const tasks: Rule = v => object(v) && Object.entries(v).every(([key, value]) => 
 const receipt = shape({ findingId: id, visitId: id, checkId: id, sourceRevision: positive, body: nonempty, speaker: text,
   checkTitle: nonempty, sourceCreatedAt: timestamp, accepted: bool, revision: positive, updatedAt: timestamp });
 const house = shape({
+  riskBook: optional(validRiskBook), rentalLedger: optional(isRentalLedger),
+  phaseAcknowledgements: optional(array(shape({ at: timestamp, phase: oneOf('movein', 'living', 'leaving'),
+    review: shape({ versionId: id, questions: array(shape({ id, revision: positive, question: nonempty })) }) }))),
   id, name: nonempty, visitId: id, createdAt: timestamp, stage: optional(oneOf(...stageLabels)), rentalPhase: optional(oneOf(...Object.keys(phaseLabels))),
   revisitAt: optional(appointment), rentalTasks: optional(tasks), rentalBudget: optional(shape({ rent: budget, deposit: budget, extras: budget })),
   handoverReceipts: optional(array(receipt)), decisionCosts: optional(validCosts), guideProfile: optional(validGuideProfile), measuredRooms: optional(validMeasuredRooms),
@@ -71,13 +79,13 @@ const house = shape({
 const reading: Rule = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 99999999;
 const fields = {
   tenancyEvidence: shape({id, houseId: id, phase: oneOf('movein','leaving'), place: nonempty, note: text, at: timestamp,
-    water: optional(reading), power: optional(reading), deposit: optional(reading), photo: optional(packedFile)}),
+    water: optional(reading), power: optional(reading), deposit: optional(reading), photo: optional(packedFile), photoOriginal: optional(photoOriginal)}),
   visits: shape({ id, houseId: id, createdAt: timestamp, endedAt: optional(timestamp), decision: optional(oneOf('安排复看', '继续谈', '放弃此房')),
     previousVisitId: optional(id), departureSourceKeys: optional(array(text)), revisitAt: optional(appointment) }),
   checks: shape({ id, houseId: id, visitId: id, title: nonempty, hint: text, order: natural,
     status: oneOf('未查', '已检查', '待复看'), revision: positive, defect: optional(v => typeof v === 'string' && v.length <= 160) }),
   findings: shape({ id, houseId: id, visitId: id, checkId: id, kind: noteKind, body: nonempty, speaker: text,
-    photo: optional(packedFile), revision: positive, createdAt: timestamp, updatedAt: timestamp }),
+    photo: optional(packedFile), photoOriginal: optional(photoOriginal), revision: positive, createdAt: timestamp, updatedAt: timestamp }),
   contracts: shape({ id, houseId: id, number: positive, createdAt: timestamp, source: oneOf('paste', 'pdf', 'docx', 'image'), scope, wordWarnings: optional(array(oneOf(...Object.keys(wordWarningLabels)))),
     segments: array(shape({ id, text: nonempty, page: optional(positive), transcription: optional(oneOf('ocr', 'manual')), reviewed: optional(bool) })), filename: optional(text), originalFile: optional(packedFile),
     pageCount: optional(positive), failedPages: optional(array(shape({ page: positive, reason: nonempty }))) }),
@@ -102,16 +110,6 @@ function keyed<T>(rows: T[], getKey: (row: T) => string, subject: string) {
   return map;
 }
 
-// Object property order and optional undefined fields can change during structured cloning and JSON export.
-export function equalValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => equalValue(v, b[i]));
-  const left = Object.entries(a).filter(([, v]) => v !== undefined);
-  const right = b as Record<string, unknown>;
-  return left.length === Object.values(right).filter(v => v !== undefined).length && left.every(([key, v]) => Object.hasOwn(right, key) && equalValue(v, right[key]));
-}
-
 export function validateData(value: unknown): asserts value is ArchiveData<PackedFile> {
   requireValid(object(value) && Object.keys(value).every(k => Object.hasOwn(fields, k) || k === 'house' || k === 'checkId'), '档案结构');
   requireValid(house(value.house) && optional(id)(value.checkId), '房屋资料');
@@ -121,6 +119,7 @@ export function validateData(value: unknown): asserts value is ArchiveData<Packe
   for (const rows of Object.keys(fields) as (keyof typeof fields)[]) {
     requireValid(data[rows].every(row => row.houseId === h.id), '房屋归属');
   }
+  requireValid([...data.tenancyEvidence, ...data.findings].every(row => !row.photoOriginal || row.photo), '原文件对应的照片预览');
   keyed(data.tenancyEvidence, row => row.id, '交接记录');
   requireValid(data.tenancyEvidence.every(validEvidence), '交接记录内容');
   const visits = keyed(data.visits, v => v.id, '到访');
@@ -128,6 +127,19 @@ export function validateData(value: unknown): asserts value is ArchiveData<Packe
   const findings = keyed(data.findings, f => f.id, '现场记录');
   const contracts = keyed(data.contracts, c => c.id, '合同版本');
   const items = keyed(data.contractItems, i => i.id, '核对项');
+  if (h.riskBook) requireValid(riskBookReferencesValid(h.riskBook, data.contracts), '避坑记录的合同出处');
+  if (h.riskBook) requireValid(validRiskProofs(h.riskBook, data), '避坑记录的现场或交接凭证');
+  if (h.rentalLedger) requireValid(validLedgerReferences(h.rentalLedger, data), '账目凭证的房屋归属');
+  for (const entry of h.phaseAcknowledgements ?? []) {
+    const {versionId, questions} = entry.review;
+    requireValid(contracts.has(versionId) && questions.length > 0, '阶段登记合同版本');
+    keyed(questions, q => q.id, '阶段登记问题');
+    for (const q of questions) {
+      const item = items.get(q.id);
+      requireValid(item?.versionId === versionId && q.revision <= item.revision &&
+        (q.revision < item.revision || q.question === item.question), '阶段登记问题出处');
+    }
+  }
   keyed(data.contracts, c => String(c.number), '版本序号');
   keyed(data.todos, t => t.id, '待办');
   keyed(data.todos, t => JSON.stringify([t.source.kind, t.source.id]), '待办来源');
